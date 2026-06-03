@@ -109,12 +109,14 @@ class ControlPanel:
         tk.Button(root, textvariable=button_var, command=self.toggle_pause, width=22, height=2).pack(pady=4)
         tk.Button(root, text="Fechar programa", command=close, width=22).pack(pady=(8, 0))
 
+        overlay_size = 150
         overlay = tk.Toplevel(root)
         overlay.overrideredirect(True)
         overlay.attributes("-topmost", True)
         overlay.attributes("-transparentcolor", "black")
-        overlay.geometry(f"{root.winfo_screenwidth()}x{root.winfo_screenheight()}+0+0")
-        canvas = tk.Canvas(overlay, bg="black", highlightthickness=0)
+        overlay.geometry(f"{overlay_size}x{overlay_size}+0+0")
+        overlay.withdraw()
+        canvas = tk.Canvas(overlay, width=overlay_size, height=overlay_size, bg="black", highlightthickness=0)
         canvas.pack(fill="both", expand=True)
         overlay.update_idletasks()
         self._make_click_through(overlay)
@@ -124,34 +126,42 @@ class ControlPanel:
             radar = self._get_radar()
             if radar:
                 x, y, action, progress = radar
+                left = max(x - overlay_size // 2, 0)
+                top = max(y - overlay_size // 2, 0)
+                overlay.geometry(f"{overlay_size}x{overlay_size}+{left}+{top}")
+                overlay.deiconify()
                 radius = 30
+                local_x = overlay_size // 2
+                local_y = overlay_size // 2
                 canvas.create_oval(
-                    x - radius,
-                    y - radius,
-                    x + radius,
-                    y + radius,
+                    local_x - radius,
+                    local_y - radius,
+                    local_x + radius,
+                    local_y + radius,
                     outline="white",
                     width=2,
                 )
                 canvas.create_arc(
-                    x - radius,
-                    y - radius,
-                    x + radius,
-                    y + radius,
+                    local_x - radius,
+                    local_y - radius,
+                    local_x + radius,
+                    local_y + radius,
                     start=90,
                     extent=-360 * progress,
                     outline="#1edcff",
                     width=5,
                     style="arc",
                 )
-                canvas.create_oval(x - 5, y - 5, x + 5, y + 5, fill="#1edcff", outline="")
+                canvas.create_oval(local_x - 5, local_y - 5, local_x + 5, local_y + 5, fill="#1edcff", outline="")
                 canvas.create_text(
-                    x,
-                    y - 46,
+                    local_x,
+                    local_y - 46,
                     text=action,
                     fill="#1edcff",
                     font=("Segoe UI", 10, "bold"),
                 )
+            else:
+                overlay.withdraw()
             if not self.stopped.is_set():
                 root.after(33, refresh_radar)
 
