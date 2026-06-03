@@ -16,7 +16,8 @@ Sim. A melhor maneira e usar visao computacional para detectar pontos da mao em 
 ## Gestos
 
 - Movimento da mao: move o cursor
-- Indicador + dedo medio levantados em V: clique esquerdo
+- Mao aberta: clique esquerdo
+- Indicador + dedo medio levantados em V: tambem faz clique esquerdo
 - Somente mindinho levantado: clique direito
 - Anelar + mindinho levantados: tambem faz clique direito
 - Pinca com polegar + indicador: pega/arrasta

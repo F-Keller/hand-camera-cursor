@@ -242,7 +242,16 @@ def closed_fist(landmarks) -> bool:
 
 def index_middle_only(landmarks) -> bool:
     states = finger_states(landmarks)
-    return states["index"] and states["middle"] and not states["thumb"] and not states["ring"] and not states["pinky"]
+    return states["index"] and states["middle"] and not states["ring"] and not states["pinky"]
+
+
+def open_palm(landmarks) -> bool:
+    states = finger_states(landmarks)
+    return states["index"] and states["middle"] and states["ring"] and states["pinky"]
+
+
+def left_click_gesture(landmarks) -> bool:
+    return open_palm(landmarks) or index_middle_only(landmarks)
 
 
 def pinky_only(landmarks) -> bool:
@@ -371,7 +380,7 @@ def handle_drag(state: CursorState, landmarks) -> str | None:
 
 
 def handle_left_click(state: CursorState, landmarks, now: float) -> str | None:
-    if not index_middle_only(landmarks):
+    if not left_click_gesture(landmarks):
         return None
 
     if now - state.last_left_click_at < LEFT_CLICK_COOLDOWN_SECONDS:
@@ -722,7 +731,7 @@ def main() -> None:
             draw_status(frame, f"Status: {'pausado' if paused else 'ativo'}", 30)
             draw_status(frame, f"Acao: {last_action}", 62)
             draw_status(frame, "P: pausar | Q: sair | canto da tela: emergencia", 94, (255, 255, 255))
-            draw_status(frame, "Pinca indicador: arrastar | V: esquerdo | mindinho/anelar+mindinho: direito", 126, (255, 255, 255))
+            draw_status(frame, "Mao aberta/V: esquerdo | mindinho/anelar+mindinho: direito", 126, (255, 255, 255))
             draw_status(frame, "Punho fechado: scroll | pinca dupla: zoom", 158, (255, 255, 255))
             if not paused and results.multi_hand_landmarks:
                 draw_status(frame, f"Dedos lidos: {active_fingers}", 190, (30, 220, 255))
