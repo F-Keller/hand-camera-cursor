@@ -20,12 +20,15 @@ Sim. A melhor maneira e usar visao computacional para detectar pontos da mao em 
 - Somente mindinho levantado: clique direito
 - Pinca com polegar + indicador: pega/arrasta
 - Abrir a pinca polegar + indicador: solta
-- Punho fechado + arrastar para cima: scroll para cima
-- Punho fechado + arrastar para baixo: scroll para baixo
-- Punho fechado + arrastar para os lados: scroll horizontal
+- Punho totalmente fechado: arma o scroll
+- Punho fechado + passar da posicao inicial: confirma a direcao do scroll
+- Manter punho fechado: continua o scroll naquela direcao
+- Abrir a mao: para o scroll
 - Duas maos afastando: zoom in
 - Duas maos aproximando: zoom out
 - Mao fora da camera: pausa o controle
+
+As acoes principais usam uma confirmacao visual de 3 segundos com um radar na janela da camera.
 
 ## Cuidados importantes
 

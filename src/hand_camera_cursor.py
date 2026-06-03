@@ -14,8 +14,9 @@ CAMERA_INDEX = 0
 FRAME_WIDTH = 640
 FRAME_HEIGHT = 360
 
-CURSOR_SMOOTHING = 0.18
-DEAD_ZONE_PIXELS = 10
+CURSOR_SMOOTHING = 0.48
+DEAD_ZONE_PIXELS = 2
+ACTION_HOLD_SECONDS = 3.0
 DWELL_CLICK_SECONDS = 3.0
 DWELL_RADIUS_PIXELS = 24
 DWELL_COOLDOWN_SECONDS = 1.0
@@ -27,10 +28,10 @@ PINCH_CLOSE_DISTANCE = 0.035
 PINCH_RELEASE_DISTANCE = 0.080
 RIGHT_CLICK_COOLDOWN_SECONDS = 0.8
 LEFT_CLICK_COOLDOWN_SECONDS = 0.8
-SCROLL_COOLDOWN_SECONDS = 0.08
-SCROLL_DIRECTION_THRESHOLD = 0.035
-SCROLL_AMOUNT = 6
-HORIZONTAL_SCROLL_AMOUNT = 5
+SCROLL_COOLDOWN_SECONDS = 0.05
+SCROLL_DIRECTION_THRESHOLD = 0.040
+SCROLL_AMOUNT = 12
+HORIZONTAL_SCROLL_AMOUNT = 9
 FIST_SCROLL_RELEASE_SECONDS = 0.25
 TWO_HAND_ZOOM_MIN_CHANGE = 0.085
 TWO_HAND_ZOOM_ARM_SECONDS = 0.65
@@ -111,6 +112,10 @@ class CursorState:
     last_scroll_at: float = 0.0
     last_two_hand_distance: float | None = None
     two_hand_started_at: float = 0.0
+    pending_action: str | None = None
+    pending_started_at: float = 0.0
+    pending_frame_point: tuple[int, int] | None = None
+    scroll_active_direction: str | None = None
 
 
 def distance(a, b) -> float:
@@ -122,7 +127,10 @@ def is_finger_extended(landmarks, tip_id: int, pip_id: int) -> bool:
 
 
 def is_thumb_extended(landmarks) -> bool:
-    return abs(landmarks[4].x - landmarks[17].x) > abs(landmarks[3].x - landmarks[17].x) + 0.035
+    thumb_tip = landmarks[4]
+    thumb_ip = landmarks[3]
+    wrist = landmarks[0]
+    return thumb_tip.y < thumb_ip.y - 0.035 and thumb_tip.y < wrist.y
 
 
 def finger_states(landmarks) -> dict[str, bool]:
@@ -137,7 +145,7 @@ def finger_states(landmarks) -> dict[str, bool]:
 
 def closed_fist(landmarks) -> bool:
     states = finger_states(landmarks)
-    return not states["index"] and not states["middle"] and not states["ring"] and not states["pinky"]
+    return not states["thumb"] and not states["index"] and not states["middle"] and not states["ring"] and not states["pinky"]
 
 
 def thumb_only(landmarks) -> bool:
@@ -158,8 +166,35 @@ def reset_gesture_state(state: CursorState) -> None:
     state.last_pinch_distance = None
     state.scroll_anchor_x = None
     state.scroll_anchor_y = None
+    state.scroll_active_direction = None
     state.last_two_hand_distance = None
     state.two_hand_started_at = 0.0
+    state.pending_action = None
+    state.pending_started_at = 0.0
+    state.pending_frame_point = None
+
+
+def confirm_action(state: CursorState, action: str | None, now: float, frame_point: tuple[int, int] | None) -> bool:
+    if action is None:
+        state.pending_action = None
+        state.pending_started_at = 0.0
+        state.pending_frame_point = None
+        return False
+
+    if state.pending_action != action:
+        state.pending_action = action
+        state.pending_started_at = now
+        state.pending_frame_point = frame_point
+        return False
+
+    state.pending_frame_point = frame_point
+    return now - state.pending_started_at >= ACTION_HOLD_SECONDS
+
+
+def clear_pending_action(state: CursorState) -> None:
+    state.pending_action = None
+    state.pending_started_at = 0.0
+    state.pending_frame_point = None
 
 
 def normalized_to_screen(x: float, y: float, screen_width: int, screen_height: int) -> tuple[int, int]:
@@ -218,10 +253,7 @@ def handle_drag(state: CursorState, landmarks) -> str | None:
     pinch_distance = distance(thumb_tip, index_tip)
 
     if not state.drag_active and pinch_distance <= PINCH_CLOSE_DISTANCE:
-        pyautogui.mouseDown()
-        state.drag_active = True
-        state.dwell_started_at = 0
-        return "pegando / arrastando"
+        return "arrastar"
 
     if state.drag_active:
         if pinch_distance >= PINCH_RELEASE_DISTANCE:
@@ -240,9 +272,6 @@ def handle_left_click(state: CursorState, landmarks, now: float) -> str | None:
     if now - state.last_left_click_at < LEFT_CLICK_COOLDOWN_SECONDS:
         return None
 
-    pyautogui.click()
-    state.last_left_click_at = now
-    state.dwell_started_at = 0
     return "clique esquerdo"
 
 
@@ -253,17 +282,15 @@ def handle_right_click(state: CursorState, landmarks, now: float) -> str | None:
     if now - state.last_right_click_at < RIGHT_CLICK_COOLDOWN_SECONDS:
         return None
 
-    pyautogui.rightClick()
-    state.last_right_click_at = now
-    state.dwell_started_at = 0
     return "clique direito"
 
 
-def handle_scroll(state: CursorState, landmarks, now: float) -> str | None:
+def get_scroll_direction(state: CursorState, landmarks, now: float) -> str | None:
     if not closed_fist(landmarks) or state.drag_active:
         if now - state.fist_scroll_last_seen_at > FIST_SCROLL_RELEASE_SECONDS:
             state.scroll_anchor_x = None
             state.scroll_anchor_y = None
+            state.scroll_active_direction = None
         return None
 
     state.fist_scroll_last_seen_at = now
@@ -273,8 +300,8 @@ def handle_scroll(state: CursorState, landmarks, now: float) -> str | None:
         state.scroll_anchor_y = current_y
         return "modo scroll punho"
 
-    if now - state.last_scroll_at < SCROLL_COOLDOWN_SECONDS:
-        return "modo scroll punho"
+    if state.scroll_active_direction:
+        return state.scroll_active_direction
 
     dx = current_x - state.scroll_anchor_x
     dy = current_y - state.scroll_anchor_y
@@ -283,26 +310,30 @@ def handle_scroll(state: CursorState, landmarks, now: float) -> str | None:
         return "modo scroll punho"
 
     if abs(dy) >= abs(dx):
-        if dy < 0:
-            pyautogui.scroll(SCROLL_AMOUNT)
-            action = "punho scroll para cima"
-        else:
-            pyautogui.scroll(-SCROLL_AMOUNT)
-            action = "punho scroll para baixo"
+        return "scroll para cima" if dy < 0 else "scroll para baixo"
+
+    return "scroll para direita" if dx > 0 else "scroll para esquerda"
+
+
+def perform_scroll_direction(direction: str, now: float, state: CursorState) -> str:
+    if now - state.last_scroll_at < SCROLL_COOLDOWN_SECONDS:
+        return f"punho {direction}"
+
+    if direction == "scroll para cima":
+        pyautogui.scroll(SCROLL_AMOUNT)
+    elif direction == "scroll para baixo":
+        pyautogui.scroll(-SCROLL_AMOUNT)
     else:
-        horizontal_amount = HORIZONTAL_SCROLL_AMOUNT if dx > 0 else -HORIZONTAL_SCROLL_AMOUNT
+        horizontal_amount = HORIZONTAL_SCROLL_AMOUNT if direction == "scroll para direita" else -HORIZONTAL_SCROLL_AMOUNT
         if hasattr(pyautogui, "hscroll"):
             pyautogui.hscroll(horizontal_amount)
         else:
             pyautogui.keyDown("shift")
             pyautogui.scroll(horizontal_amount)
             pyautogui.keyUp("shift")
-        action = "punho scroll para direita" if dx > 0 else "punho scroll para esquerda"
 
-    state.scroll_anchor_x = current_x
-    state.scroll_anchor_y = current_y
     state.last_scroll_at = now
-    return action
+    return f"punho {direction}"
 
 
 def handle_two_hand_zoom(state: CursorState, multi_hand_landmarks, now: float) -> str | None:
@@ -344,6 +375,43 @@ def draw_status(frame, text: str, y: int, color=(40, 220, 120)) -> None:
     cv2.putText(frame, text, (18, y), cv2.FONT_HERSHEY_SIMPLEX, 0.7, color, 2, cv2.LINE_AA)
 
 
+def frame_point_from_landmark(frame, landmark) -> tuple[int, int]:
+    height, width = frame.shape[:2]
+    return int(landmark.x * width), int(landmark.y * height)
+
+
+def draw_radar(frame, state: CursorState, now: float) -> None:
+    if not state.pending_action or not state.pending_frame_point:
+        return
+
+    progress = min((now - state.pending_started_at) / ACTION_HOLD_SECONDS, 1.0)
+    center = state.pending_frame_point
+    radius = 28
+    cv2.circle(frame, center, radius, (255, 255, 255), 2, cv2.LINE_AA)
+    cv2.ellipse(
+        frame,
+        center,
+        (radius, radius),
+        -90,
+        0,
+        int(360 * progress),
+        (30, 220, 255),
+        4,
+        cv2.LINE_AA,
+    )
+    cv2.circle(frame, center, 5, (30, 220, 255), -1, cv2.LINE_AA)
+    cv2.putText(
+        frame,
+        state.pending_action,
+        (max(center[0] - 60, 8), max(center[1] - 38, 24)),
+        cv2.FONT_HERSHEY_SIMPLEX,
+        0.55,
+        (30, 220, 255),
+        2,
+        cv2.LINE_AA,
+    )
+
+
 def main() -> None:
     pyautogui.FAILSAFE = True
     pyautogui.PAUSE = 0
@@ -358,6 +426,7 @@ def main() -> None:
     cap = cv2.VideoCapture(CAMERA_INDEX)
     cap.set(cv2.CAP_PROP_FRAME_WIDTH, FRAME_WIDTH)
     cap.set(cv2.CAP_PROP_FRAME_HEIGHT, FRAME_HEIGHT)
+    cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
 
     if not cap.isOpened():
         raise RuntimeError("Nao foi possivel abrir a camera.")
@@ -404,6 +473,7 @@ def main() -> None:
                     screen_height,
                 )
                 cursor_x, cursor_y = move_cursor(state, target_x, target_y)
+                cursor_frame_point = frame_point_from_landmark(frame, index_tip)
 
                 two_hand_action = handle_two_hand_zoom(state, multi_hand_landmarks, now)
                 left_click_action = None
@@ -416,7 +486,40 @@ def main() -> None:
                     left_click_action = handle_left_click(state, landmarks, now)
                     right_click_action = None if left_click_action else handle_right_click(state, landmarks, now)
                     drag_action = None if left_click_action or right_click_action else handle_drag(state, landmarks)
-                    scroll_action = None if drag_action or left_click_action or right_click_action else handle_scroll(state, landmarks, now)
+                    scroll_direction = None if drag_action or left_click_action or right_click_action else get_scroll_direction(state, landmarks, now)
+
+                    pending_action = left_click_action or right_click_action or drag_action
+                    if scroll_direction and scroll_direction != "modo scroll punho" and not state.scroll_active_direction:
+                        pending_action = scroll_direction
+
+                    if pending_action and confirm_action(state, pending_action, now, cursor_frame_point):
+                        if pending_action == "clique esquerdo":
+                            pyautogui.click()
+                            state.last_left_click_at = now
+                            state.dwell_started_at = 0
+                            left_click_action = pending_action
+                        elif pending_action == "clique direito":
+                            pyautogui.rightClick()
+                            state.last_right_click_at = now
+                            state.dwell_started_at = 0
+                            right_click_action = pending_action
+                        elif pending_action == "arrastar":
+                            pyautogui.mouseDown()
+                            state.drag_active = True
+                            state.dwell_started_at = 0
+                            drag_action = "pegando / arrastando"
+                        elif pending_action.startswith("scroll para"):
+                            state.scroll_active_direction = pending_action
+                            scroll_action = perform_scroll_direction(pending_action, now, state)
+                        clear_pending_action(state)
+                    elif state.scroll_active_direction:
+                        scroll_action = perform_scroll_direction(state.scroll_active_direction, now, state)
+                    elif scroll_direction == "modo scroll punho":
+                        scroll_action = scroll_direction
+                        clear_pending_action(state)
+                    elif not pending_action:
+                        clear_pending_action(state)
+
                     if ENABLE_DWELL_CLICK and not drag_action and not scroll_action and not left_click_action and not right_click_action:
                         clicked = handle_dwell_click(state, cursor_x, cursor_y, now)
                 else:
@@ -424,9 +527,14 @@ def main() -> None:
                         pyautogui.mouseUp()
                         state.drag_active = False
                     state.dwell_started_at = 0
+                    state.scroll_anchor_x = None
                     state.scroll_anchor_y = None
+                    state.scroll_active_direction = None
+                    clear_pending_action(state)
 
-                if left_click_action:
+                if state.pending_action:
+                    last_action = f"confirmando {state.pending_action}"
+                elif left_click_action:
                     last_action = left_click_action
                 elif right_click_action:
                     last_action = right_click_action
@@ -457,6 +565,7 @@ def main() -> None:
             draw_status(frame, "P: pausar | Q: sair | canto da tela: emergencia", 94, (255, 255, 255))
             draw_status(frame, "Pinca indicador: arrastar | polegar: esquerdo | mindinho: direito", 126, (255, 255, 255))
             draw_status(frame, "Punho fechado + arrastar: scroll | 2 maos afastam/aproximam: zoom", 158, (255, 255, 255))
+            draw_radar(frame, state, now)
 
             cv2.imshow("Hand Camera Cursor", frame)
 
