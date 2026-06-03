@@ -17,7 +17,7 @@ FRAME_HEIGHT = 360
 
 CURSOR_SMOOTHING = 0.48
 DEAD_ZONE_PIXELS = 2
-ACTION_HOLD_SECONDS = 2.0
+ACTION_HOLD_SECONDS = 1.0
 ACTION_FLASH_SECONDS = 0.45
 DWELL_CLICK_SECONDS = 3.0
 DWELL_RADIUS_PIXELS = 24
@@ -110,7 +110,7 @@ class ControlPanel:
         tk.Button(root, textvariable=button_var, command=self.toggle_pause, width=22, height=2).pack(pady=4)
         tk.Button(root, text="Fechar programa", command=close, width=22).pack(pady=(8, 0))
 
-        overlay_size = 150
+        overlay_size = 190
         overlay = tk.Toplevel(root)
         overlay.overrideredirect(True)
         overlay.attributes("-topmost", True)
@@ -131,7 +131,7 @@ class ControlPanel:
                 top = max(y - overlay_size // 2, 0)
                 overlay.geometry(f"{overlay_size}x{overlay_size}+{left}+{top}")
                 overlay.deiconify()
-                radius = 30
+                radius = 38
                 local_x = overlay_size // 2
                 local_y = overlay_size // 2
                 canvas.create_oval(
@@ -156,10 +156,24 @@ class ControlPanel:
                 canvas.create_oval(local_x - 5, local_y - 5, local_x + 5, local_y + 5, fill="#1edcff", outline="")
                 canvas.create_text(
                     local_x,
-                    local_y - 46,
+                    local_y - 58,
+                    text="Confirmando",
+                    fill="white",
+                    font=("Segoe UI", 9, "bold"),
+                )
+                canvas.create_text(
+                    local_x,
+                    local_y - 42,
                     text=action,
                     fill="#1edcff",
                     font=("Segoe UI", 10, "bold"),
+                )
+                canvas.create_text(
+                    local_x,
+                    local_y + 54,
+                    text=f"{int(progress * 100)}%",
+                    fill="#1edcff",
+                    font=("Segoe UI", 9, "bold"),
                 )
             else:
                 overlay.withdraw()
