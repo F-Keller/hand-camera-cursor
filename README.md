@@ -52,6 +52,7 @@ python -m venv .venv
 
 ## Controles
 
+- janela `Hand Camera Cursor`: botao para pausar/retomar a camera
 - `P`: pausa ou retoma o controle
 - `Q`: fecha o programa
 - mover o mouse para um dos cantos da tela: emergencia do PyAutoGUI

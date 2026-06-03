@@ -1,6 +1,8 @@
 import math
+import threading
 import time
 from dataclasses import dataclass
+import tkinter as tk
 
 import cv2
 import mediapipe as mp
@@ -20,6 +22,62 @@ DWELL_COOLDOWN_SECONDS = 1.0
 
 PINCH_MIN_CHANGE = 0.045
 PINCH_COOLDOWN_SECONDS = 0.35
+
+
+class ControlPanel:
+    def __init__(self) -> None:
+        self.paused = threading.Event()
+        self.stopped = threading.Event()
+        self._thread = threading.Thread(target=self._run, daemon=True)
+
+    def start(self) -> None:
+        self._thread.start()
+
+    def toggle_pause(self) -> None:
+        if self.paused.is_set():
+            self.paused.clear()
+        else:
+            self.paused.set()
+
+    def is_paused(self) -> bool:
+        return self.paused.is_set()
+
+    def is_stopped(self) -> bool:
+        return self.stopped.is_set()
+
+    def stop(self) -> None:
+        self.stopped.set()
+
+    def _run(self) -> None:
+        root = tk.Tk()
+        root.title("Hand Camera Cursor")
+        root.geometry("260x150+40+40")
+        root.resizable(False, False)
+        root.attributes("-topmost", True)
+
+        status_var = tk.StringVar()
+        button_var = tk.StringVar()
+
+        def refresh_labels() -> None:
+            is_paused = self.paused.is_set()
+            status_var.set("Camera pausada" if is_paused else "Camera controlando cursor")
+            button_var.set("Retomar camera" if is_paused else "Pausar camera")
+            if not self.stopped.is_set():
+                root.after(150, refresh_labels)
+            else:
+                root.destroy()
+
+        def close() -> None:
+            self.stopped.set()
+            root.destroy()
+
+        tk.Label(root, textvariable=status_var, font=("Segoe UI", 11)).pack(pady=(18, 8))
+        tk.Button(root, textvariable=button_var, command=self.toggle_pause, width=22, height=2).pack(pady=4)
+        tk.Button(root, text="Fechar programa", command=close, width=22).pack(pady=(8, 0))
+
+        root.protocol("WM_DELETE_WINDOW", close)
+        refresh_labels()
+        root.mainloop()
 
 
 @dataclass
@@ -115,6 +173,8 @@ def draw_status(frame, text: str, y: int, color=(40, 220, 120)) -> None:
 def main() -> None:
     pyautogui.FAILSAFE = True
     screen_width, screen_height = pyautogui.size()
+    control_panel = ControlPanel()
+    control_panel.start()
 
     hands_module = mp.solutions.hands
     drawing_module = mp.solutions.drawing_utils
@@ -127,7 +187,6 @@ def main() -> None:
         raise RuntimeError("Nao foi possivel abrir a camera.")
 
     state = CursorState()
-    paused = False
     last_action = "pronto"
 
     with hands_module.Hands(
@@ -150,9 +209,12 @@ def main() -> None:
             if key == ord("q"):
                 break
             if key == ord("p"):
-                paused = not paused
-                last_action = "pausado" if paused else "ativo"
+                control_panel.toggle_pause()
+                last_action = "pausado" if control_panel.is_paused() else "ativo"
+            if control_panel.is_stopped():
+                break
 
+            paused = control_panel.is_paused()
             if not paused and results.multi_hand_landmarks:
                 hand_landmarks = results.multi_hand_landmarks[0]
                 landmarks = hand_landmarks.landmark
@@ -194,6 +256,7 @@ def main() -> None:
             cv2.imshow("Hand Camera Cursor", frame)
 
     cap.release()
+    control_panel.stop()
     cv2.destroyAllWindows()
 
 
