@@ -108,6 +108,10 @@ try {
   await app.register(fastifyStatic, {
     root: mobileDir,
     prefix: "/",
+    cacheControl: false,
+    setHeaders(response) {
+      response.setHeader("Cache-Control", "no-store");
+    },
   });
   app.setNotFoundHandler((request, reply) => {
     if (request.raw.url?.startsWith("/api/") || request.raw.url?.startsWith("/ws")) {

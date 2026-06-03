@@ -51,6 +51,7 @@ let selectedAsset = null;
 let selectedObject = null;
 let handLandmarker = null;
 let lastHandVideoTime = -1;
+let assetStore = [];
 const objects = [];
 const gestureState = {
   mode: "idle",
@@ -114,6 +115,7 @@ async function startHandTracking() {
 
 function resize() {
   renderer.setSize(innerWidth, innerHeight);
+  renderer.setClearColor(0x000000, 0);
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
 }
@@ -202,7 +204,8 @@ function endGesture() {
 
 async function loadAssets() {
   const response = await fetch(`${apiBase}/api/assets`);
-  const assets = await response.json();
+  const assets = (await response.json()).filter((asset) => !asset.name.startsWith("."));
+  assetStore = assets;
   assetsEl.innerHTML = "";
   for (const asset of assets) {
     const button = document.createElement("button");
@@ -283,8 +286,28 @@ function placeAsset(asset) {
   let height = 0.9;
 
   if (type.startsWith("image/")) {
-    const texture = loader.load(asset.url);
-    material = new THREE.MeshBasicMaterial({ map: texture, transparent: true });
+    const loadingTexture = createTextTexture("CARREGANDO", assetLabel(asset));
+    material = new THREE.MeshBasicMaterial({
+      map: loadingTexture,
+      transparent: true,
+      side: THREE.DoubleSide,
+      depthTest: false,
+    });
+    loader.load(
+      asset.url,
+      (texture) => {
+        texture.colorSpace = THREE.SRGBColorSpace;
+        material.map = texture;
+        material.needsUpdate = true;
+        setStatus(`Imagem exibida: ${assetLabel(asset)}`, true);
+      },
+      undefined,
+      () => {
+        material.map = createTextTexture("ERRO", "Nao foi possivel carregar a imagem");
+        material.needsUpdate = true;
+        setStatus("Erro ao carregar imagem", false);
+      },
+    );
   } else if (type.startsWith("video/")) {
     const media = document.createElement("video");
     media.src = asset.url;
@@ -293,29 +316,37 @@ function placeAsset(asset) {
     media.playsInline = true;
     media.play().catch(() => {});
     const texture = new THREE.VideoTexture(media);
-    material = new THREE.MeshBasicMaterial({ map: texture });
+    material = new THREE.MeshBasicMaterial({ map: texture, side: THREE.DoubleSide, depthTest: false });
   } else if (type.startsWith("audio/")) {
     const texture = createLabelTexture("AUDIO");
-    material = new THREE.MeshBasicMaterial({ map: texture });
+    material = new THREE.MeshBasicMaterial({ map: texture, side: THREE.DoubleSide, depthTest: false });
     width = 1.1;
     height = 0.55;
     const audio = new Audio(asset.url);
     audio.play().catch(() => {});
   } else if (type === "x-ar/youtube" || type === "x-ar/link") {
     const texture = createTextTexture(type === "x-ar/youtube" ? "YOUTUBE" : "LINK", asset.sourceUrl || asset.url);
-    material = new THREE.MeshBasicMaterial({ map: texture });
+    material = new THREE.MeshBasicMaterial({ map: texture, side: THREE.DoubleSide, depthTest: false });
     width = 1.6;
     height = 0.9;
   } else {
     const texture = createLabelTexture("ARQUIVO");
-    material = new THREE.MeshBasicMaterial({ map: texture });
+    material = new THREE.MeshBasicMaterial({ map: texture, side: THREE.DoubleSide, depthTest: false });
   }
 
   const geometry = new THREE.PlaneGeometry(width, height);
   const mesh = new THREE.Mesh(geometry, material);
-  mesh.position.set((Math.random() - 0.5) * 0.8, (Math.random() - 0.5) * 0.5, -2.2);
+  mesh.position.set(0, 0, -1.8);
+  mesh.renderOrder = 10;
   mesh.userData.asset = asset;
   mesh.userData.openUrl = asset.sourceUrl || asset.url;
+  const border = new THREE.LineSegments(
+    new THREE.EdgesGeometry(geometry),
+    new THREE.LineBasicMaterial({ color: 0x1edcff, transparent: true, opacity: 0.9, depthTest: false }),
+  );
+  border.position.z = 0.01;
+  border.renderOrder = 11;
+  mesh.add(border);
   scene.add(mesh);
   objects.push(mesh);
   selectedObject = mesh;
@@ -323,12 +354,18 @@ function placeAsset(asset) {
 }
 
 async function uploadFiles(files) {
+  let lastUploaded = null;
   for (const file of files) {
     const body = new FormData();
     body.append("file", file);
-    await fetch(`${apiBase}/api/assets`, { method: "POST", body });
+    const response = await fetch(`${apiBase}/api/assets`, { method: "POST", body });
+    lastUploaded = await response.json();
   }
   await loadAssets();
+  if (lastUploaded) {
+    selectedAsset = lastUploaded;
+    setStatus(`Selecionado: ${assetLabel(lastUploaded)}`, true);
+  }
 }
 
 function updateCloseButton() {
@@ -480,7 +517,13 @@ function connectWs() {
 }
 
 placeButton.onclick = () => {
-  if (selectedAsset) placeAsset(selectedAsset);
+  const asset = selectedAsset || assetStore.find((item) => item.type?.startsWith("image/")) || assetStore[0];
+  if (!asset) {
+    setStatus("Nenhum arquivo para fixar", false);
+    return;
+  }
+  selectedAsset = asset;
+  placeAsset(asset);
 };
 
 uploadEl.onchange = () => uploadFiles(uploadEl.files);
@@ -576,9 +619,15 @@ canvas.addEventListener("touchcancel", handleTouchEnd);
 
 addEventListener("resize", resize);
 resize();
-await startCamera();
-await startHandTracking();
-await loadAssets();
-connectWs();
-processGestures();
 animate();
+loadAssets().catch(() => {
+  setStatus("Nao foi possivel carregar biblioteca", false);
+});
+connectWs();
+startCamera()
+  .then(() => startHandTracking())
+  .then(() => processGestures())
+  .catch(() => {
+    setStatus("Camera/gestos indisponiveis. Use toque na tela.", false);
+    setGestureStatus("indisponiveis, use toque na tela");
+  });
