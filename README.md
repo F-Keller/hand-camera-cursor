@@ -13,12 +13,16 @@ Sim. A melhor maneira e usar visao computacional para detectar pontos da mao em 
 - MediaPipe Hands para rastrear mao e dedos
 - PyAutoGUI para mover o cursor, clicar, rolar e executar atalhos
 
-## Gestos iniciais
+## Gestos
 
 - Movimento da mao: move o cursor
 - Cursor parado por 3 segundos: clique
-- Pinca abrindo: zoom in
-- Pinca fechando: zoom out
+- Pinca com polegar + indicador: pega/arrasta
+- Abrir a pinca polegar + indicador: solta
+- Indicador + dedo medio levantados: scroll
+- Pinca com polegar + dedo medio: clique direito
+- Duas maos afastando: zoom in
+- Duas maos aproximando: zoom out
 - Mao fora da camera: pausa o controle
 
 ## Cuidados importantes

@@ -22,6 +22,13 @@ DWELL_COOLDOWN_SECONDS = 1.0
 
 PINCH_MIN_CHANGE = 0.045
 PINCH_COOLDOWN_SECONDS = 0.35
+PINCH_CLOSE_DISTANCE = 0.045
+PINCH_RELEASE_DISTANCE = 0.075
+RIGHT_CLICK_COOLDOWN_SECONDS = 0.8
+SCROLL_COOLDOWN_SECONDS = 0.05
+SCROLL_MIN_DELTA = 0.018
+SCROLL_MULTIPLIER = 70
+TWO_HAND_ZOOM_MIN_CHANGE = 0.040
 
 
 class ControlPanel:
@@ -90,10 +97,37 @@ class CursorState:
     last_click_at: float = 0.0
     last_pinch_distance: float | None = None
     last_zoom_at: float = 0.0
+    drag_active: bool = False
+    last_right_click_at: float = 0.0
+    scroll_anchor_y: float | None = None
+    last_scroll_at: float = 0.0
+    last_two_hand_distance: float | None = None
 
 
 def distance(a, b) -> float:
     return math.hypot(a.x - b.x, a.y - b.y)
+
+
+def is_finger_extended(landmarks, tip_id: int, pip_id: int) -> bool:
+    return landmarks[tip_id].y < landmarks[pip_id].y
+
+
+def index_middle_only(landmarks) -> bool:
+    index_extended = is_finger_extended(landmarks, 8, 6)
+    middle_extended = is_finger_extended(landmarks, 12, 10)
+    ring_extended = is_finger_extended(landmarks, 16, 14)
+    pinky_extended = is_finger_extended(landmarks, 20, 18)
+    return index_extended and middle_extended and not ring_extended and not pinky_extended
+
+
+def reset_gesture_state(state: CursorState) -> None:
+    if state.drag_active:
+        pyautogui.mouseUp()
+        state.drag_active = False
+    state.dwell_started_at = 0
+    state.last_pinch_distance = None
+    state.scroll_anchor_y = None
+    state.last_two_hand_distance = None
 
 
 def normalized_to_screen(x: float, y: float, screen_width: int, screen_height: int) -> tuple[int, int]:
@@ -141,29 +175,94 @@ def handle_dwell_click(state: CursorState, cursor_x: int, cursor_y: int, now: fl
     return False
 
 
-def handle_pinch_zoom(state: CursorState, landmarks, now: float) -> str | None:
+def handle_drag(state: CursorState, landmarks) -> str | None:
     thumb_tip = landmarks[4]
     index_tip = landmarks[8]
     pinch_distance = distance(thumb_tip, index_tip)
 
-    if state.last_pinch_distance is None:
-        state.last_pinch_distance = pinch_distance
+    if not state.drag_active and pinch_distance <= PINCH_CLOSE_DISTANCE:
+        pyautogui.mouseDown()
+        state.drag_active = True
+        state.dwell_started_at = 0
+        return "pegando / arrastando"
+
+    if state.drag_active:
+        if pinch_distance >= PINCH_RELEASE_DISTANCE:
+            pyautogui.mouseUp()
+            state.drag_active = False
+            return "soltou"
+        return "arrastando"
+
+    return None
+
+
+def handle_right_click(state: CursorState, landmarks, now: float) -> str | None:
+    thumb_tip = landmarks[4]
+    middle_tip = landmarks[12]
+    index_tip = landmarks[8]
+
+    middle_pinch = distance(thumb_tip, middle_tip)
+    index_pinch = distance(thumb_tip, index_tip)
+
+    if middle_pinch > PINCH_CLOSE_DISTANCE or index_pinch <= PINCH_CLOSE_DISTANCE:
         return None
 
-    delta = pinch_distance - state.last_pinch_distance
-    state.last_pinch_distance = pinch_distance
-
-    if abs(delta) < PINCH_MIN_CHANGE or now - state.last_zoom_at < PINCH_COOLDOWN_SECONDS:
+    if now - state.last_right_click_at < RIGHT_CLICK_COOLDOWN_SECONDS:
         return None
+
+    pyautogui.rightClick()
+    state.last_right_click_at = now
+    state.dwell_started_at = 0
+    return "clique direito"
+
+
+def handle_scroll(state: CursorState, landmarks, now: float) -> str | None:
+    if not index_middle_only(landmarks) or state.drag_active:
+        state.scroll_anchor_y = None
+        return None
+
+    current_y = (landmarks[8].y + landmarks[12].y) / 2
+    if state.scroll_anchor_y is None:
+        state.scroll_anchor_y = current_y
+        return "modo scroll"
+
+    delta = state.scroll_anchor_y - current_y
+    if abs(delta) < SCROLL_MIN_DELTA or now - state.last_scroll_at < SCROLL_COOLDOWN_SECONDS:
+        return "modo scroll"
+
+    pyautogui.scroll(int(delta * SCROLL_MULTIPLIER))
+    state.scroll_anchor_y = current_y
+    state.last_scroll_at = now
+    return "scroll"
+
+
+def handle_two_hand_zoom(state: CursorState, multi_hand_landmarks, now: float) -> str | None:
+    if len(multi_hand_landmarks) < 2:
+        state.last_two_hand_distance = None
+        return None
+
+    first_index = multi_hand_landmarks[0].landmark[8]
+    second_index = multi_hand_landmarks[1].landmark[8]
+    two_hand_distance = distance(first_index, second_index)
+
+    if state.last_two_hand_distance is None:
+        state.last_two_hand_distance = two_hand_distance
+        return "duas maos: zoom"
+
+    delta = two_hand_distance - state.last_two_hand_distance
+    state.last_two_hand_distance = two_hand_distance
+
+    if abs(delta) < TWO_HAND_ZOOM_MIN_CHANGE or now - state.last_zoom_at < PINCH_COOLDOWN_SECONDS:
+        return "duas maos: zoom"
 
     if delta > 0:
         pyautogui.hotkey("ctrl", "+")
         state.last_zoom_at = now
-        return "zoom in"
+        return "zoom in duas maos"
 
     pyautogui.hotkey("ctrl", "-")
     state.last_zoom_at = now
-    return "zoom out"
+    return "zoom out duas maos"
 
 
 def draw_status(frame, text: str, y: int, color=(40, 220, 120)) -> None:
@@ -190,7 +289,7 @@ def main() -> None:
     last_action = "pronto"
 
     with hands_module.Hands(
-        max_num_hands=1,
+        max_num_hands=2,
         model_complexity=1,
         min_detection_confidence=0.65,
         min_tracking_confidence=0.65,
@@ -216,7 +315,8 @@ def main() -> None:
 
             paused = control_panel.is_paused()
             if not paused and results.multi_hand_landmarks:
-                hand_landmarks = results.multi_hand_landmarks[0]
+                multi_hand_landmarks = results.multi_hand_landmarks
+                hand_landmarks = multi_hand_landmarks[0]
                 landmarks = hand_landmarks.landmark
                 index_tip = landmarks[8]
 
@@ -228,30 +328,54 @@ def main() -> None:
                 )
                 cursor_x, cursor_y = move_cursor(state, target_x, target_y)
 
-                clicked = handle_dwell_click(state, cursor_x, cursor_y, now)
-                zoom_action = handle_pinch_zoom(state, landmarks, now)
+                two_hand_action = handle_two_hand_zoom(state, multi_hand_landmarks, now)
+                right_click_action = None
+                drag_action = None
+                scroll_action = None
+                clicked = False
 
-                if clicked:
+                if len(multi_hand_landmarks) == 1:
+                    right_click_action = handle_right_click(state, landmarks, now)
+                    drag_action = None if right_click_action else handle_drag(state, landmarks)
+                    scroll_action = None if drag_action or right_click_action else handle_scroll(state, landmarks, now)
+                    if not drag_action and not scroll_action and not right_click_action:
+                        clicked = handle_dwell_click(state, cursor_x, cursor_y, now)
+                else:
+                    if state.drag_active:
+                        pyautogui.mouseUp()
+                        state.drag_active = False
+                    state.dwell_started_at = 0
+                    state.scroll_anchor_y = None
+
+                if right_click_action:
+                    last_action = right_click_action
+                elif drag_action:
+                    last_action = drag_action
+                elif scroll_action:
+                    last_action = scroll_action
+                elif clicked:
                     last_action = "clique por permanencia"
-                elif zoom_action:
-                    last_action = zoom_action
+                elif two_hand_action:
+                    last_action = two_hand_action
                 else:
                     last_action = "seguindo a mao"
 
-                drawing_module.draw_landmarks(
-                    frame,
-                    hand_landmarks,
-                    hands_module.HAND_CONNECTIONS,
-                )
+                for visible_hand in multi_hand_landmarks:
+                    drawing_module.draw_landmarks(
+                        frame,
+                        visible_hand,
+                        hands_module.HAND_CONNECTIONS,
+                    )
             else:
-                state.dwell_started_at = 0
-                state.last_pinch_distance = None
+                reset_gesture_state(state)
                 if not paused:
                     last_action = "mao nao detectada"
 
             draw_status(frame, f"Status: {'pausado' if paused else 'ativo'}", 30)
             draw_status(frame, f"Acao: {last_action}", 62)
-            draw_status(frame, "P: pausar | Q: sair | mover mouse ao canto: emergencia", 94, (255, 255, 255))
+            draw_status(frame, "P: pausar | Q: sair | canto da tela: emergencia", 94, (255, 255, 255))
+            draw_status(frame, "Pinca indicador: arrastar | 2 dedos: scroll | pinca medio: direito", 126, (255, 255, 255))
+            draw_status(frame, "2 maos afastam/aproximam: zoom", 158, (255, 255, 255))
 
             cv2.imshow("Hand Camera Cursor", frame)
 
