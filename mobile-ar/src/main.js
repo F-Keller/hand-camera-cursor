@@ -28,6 +28,7 @@ app.innerHTML = `
       </label>
       <button id="place">Fixar</button>
       <button id="enableGestures">Gestos</button>
+      <button id="enableSpace">360</button>
     </div>
   </div>
 `;
@@ -42,6 +43,7 @@ const urlForm = document.querySelector("#urlForm");
 const urlInput = document.querySelector("#urlInput");
 const placeButton = document.querySelector("#place");
 const enableGesturesButton = document.querySelector("#enableGestures");
+const enableSpaceButton = document.querySelector("#enableSpace");
 const closeButton = document.querySelector("#closeObject");
 const pinchDot = document.querySelector("#pinchDot");
 const gestureStatus = document.querySelector("#gestureStatus");
@@ -55,6 +57,14 @@ let handLandmarker = null;
 let lastHandVideoTime = -1;
 let assetStore = [];
 let gestureLoopStarted = false;
+let spatialModeEnabled = false;
+let orientationBaseline = null;
+let orientationListenerAttached = false;
+const deviceEuler = new THREE.Euler();
+const deviceQuaternion = new THREE.Quaternion();
+const relativeQuaternion = new THREE.Quaternion();
+const screenOrientationQuaternion = new THREE.Quaternion();
+const screenNormal = new THREE.Vector3(0, 0, 1);
 const objects = [];
 const gestureState = {
   mode: "idle",
@@ -79,6 +89,7 @@ scene.add(light);
 
 const loader = new THREE.TextureLoader();
 const raycaster = new THREE.Raycaster();
+const DEFAULT_OBJECT_DISTANCE = 2.1;
 
 function setStatus(text, online = false) {
   statusEl.textContent = text;
@@ -171,6 +182,62 @@ function distance2d(a, b) {
   return Math.hypot(a.x - b.x, a.y - b.y);
 }
 
+function setCameraQuaternionFromOrientation(alpha, beta, gamma, orient) {
+  const alphaRad = THREE.MathUtils.degToRad(alpha || 0);
+  const betaRad = THREE.MathUtils.degToRad(beta || 0);
+  const gammaRad = THREE.MathUtils.degToRad(gamma || 0);
+  const orientRad = THREE.MathUtils.degToRad(orient || 0);
+  deviceEuler.set(betaRad, alphaRad, -gammaRad, "YXZ");
+  deviceQuaternion.setFromEuler(deviceEuler);
+  deviceQuaternion.multiply(new THREE.Quaternion(-Math.sqrt(0.5), 0, 0, Math.sqrt(0.5)));
+  screenOrientationQuaternion.setFromAxisAngle(screenNormal, -orientRad);
+  deviceQuaternion.multiply(screenOrientationQuaternion);
+
+  if (!orientationBaseline) {
+    orientationBaseline = deviceQuaternion.clone().invert();
+  }
+
+  relativeQuaternion.copy(orientationBaseline).multiply(deviceQuaternion);
+  camera.quaternion.slerp(relativeQuaternion, 0.45);
+}
+
+async function enableSpatialMode() {
+  try {
+    if (
+      typeof DeviceOrientationEvent !== "undefined" &&
+      typeof DeviceOrientationEvent.requestPermission === "function"
+    ) {
+      const permission = await DeviceOrientationEvent.requestPermission();
+      if (permission !== "granted") {
+        setGestureStatus("sensor 360 negado pelo navegador");
+        return;
+      }
+    }
+
+    orientationBaseline = null;
+    spatialModeEnabled = true;
+    if (!orientationListenerAttached) {
+      window.addEventListener(
+        "deviceorientation",
+        (event) => {
+          if (!spatialModeEnabled) return;
+          setCameraQuaternionFromOrientation(
+            event.alpha,
+            event.beta,
+            event.gamma,
+            window.orientation || screen.orientation?.angle || 0,
+          );
+        },
+        true,
+      );
+      orientationListenerAttached = true;
+    }
+    setGestureStatus("360 ativo: objetos ficam ancorados no ambiente");
+  } catch {
+    setGestureStatus("360 indisponivel neste navegador");
+  }
+}
+
 function getPinch(hand) {
   const thumb = hand[4];
   const index = hand[8];
@@ -195,11 +262,10 @@ function smoothPoint(previous, next, amount = 0.35) {
   };
 }
 
-function screenToWorld(screenX, screenY, z = -2.2) {
+function screenToWorldAtDistance(screenX, screenY, distance = DEFAULT_OBJECT_DISTANCE) {
   const ndc = new THREE.Vector3((screenX / innerWidth) * 2 - 1, -(screenY / innerHeight) * 2 + 1, 0.5);
   ndc.unproject(camera);
   const direction = ndc.sub(camera.position).normalize();
-  const distance = (z - camera.position.z) / direction.z;
   return camera.position.clone().add(direction.multiplyScalar(distance));
 }
 
@@ -209,6 +275,10 @@ function projectToScreen(object) {
     x: (projected.x * 0.5 + 0.5) * innerWidth,
     y: (-projected.y * 0.5 + 0.5) * innerHeight,
   };
+}
+
+function objectDistance(object) {
+  return object?.userData?.distance || object?.position.distanceTo(camera.position) || DEFAULT_OBJECT_DISTANCE;
 }
 
 function selectObjectNear(screenPoint) {
@@ -376,10 +446,11 @@ function placeAsset(asset) {
 
   const geometry = new THREE.PlaneGeometry(width, height);
   const mesh = new THREE.Mesh(geometry, material);
-  mesh.position.set(0, 0, -1.8);
+  mesh.position.copy(screenToWorldAtDistance(innerWidth / 2, innerHeight / 2, DEFAULT_OBJECT_DISTANCE));
   mesh.renderOrder = 10;
   mesh.userData.asset = asset;
   mesh.userData.openUrl = asset.sourceUrl || asset.url;
+  mesh.userData.distance = DEFAULT_OBJECT_DISTANCE;
   const border = new THREE.LineSegments(
     new THREE.EdgesGeometry(geometry),
     new THREE.LineBasicMaterial({ color: 0x1edcff, transparent: true, opacity: 0.9, depthTest: false }),
@@ -414,6 +485,17 @@ function updateCloseButton() {
     return;
   }
   const position = selectedObject.position.clone().project(camera);
+  if (
+    position.z < -1 ||
+    position.z > 1 ||
+    position.x < -1.2 ||
+    position.x > 1.2 ||
+    position.y < -1.2 ||
+    position.y > 1.2
+  ) {
+    closeButton.style.display = "none";
+    return;
+  }
   const x = (position.x * 0.5 + 0.5) * innerWidth;
   const y = (-position.y * 0.5 + 0.5) * innerHeight;
   closeButton.style.display = "grid";
@@ -449,17 +531,17 @@ function handleSinglePinch(pinch) {
       return;
     }
     selectedObject = object;
-    const worldPoint = screenToWorld(pinch.center.x, pinch.center.y, object.position.z);
+    const worldPoint = screenToWorldAtDistance(pinch.center.x, pinch.center.y, objectDistance(object));
     gestureState.mode = "drag";
     gestureState.object = object;
     gestureState.dragOffset.copy(object.position).sub(worldPoint);
     setManipulationOpacity(object, true);
   }
 
-  const worldPoint = screenToWorld(
+  const worldPoint = screenToWorldAtDistance(
     pinch.center.x,
     pinch.center.y,
-    gestureState.object.position.z,
+    objectDistance(gestureState.object),
   );
   gestureState.object.position.copy(worldPoint.add(gestureState.dragOffset));
   setGestureStatus("movendo imagem");
@@ -498,7 +580,7 @@ function handleTwoHandScale(first, second) {
     3.5,
   );
   gestureState.object.scale.setScalar(scale);
-  const worldPoint = screenToWorld(center.x, center.y, gestureState.object.position.z);
+  const worldPoint = screenToWorldAtDistance(center.x, center.y, objectDistance(gestureState.object));
   gestureState.object.position.lerp(worldPoint, 0.18);
   setGestureStatus("redimensionando imagem");
   return true;
@@ -567,6 +649,7 @@ placeButton.onclick = () => {
 };
 
 enableGesturesButton.onclick = enableCameraGestures;
+enableSpaceButton.onclick = enableSpatialMode;
 
 uploadEl.onchange = () => uploadFiles(uploadEl.files);
 
@@ -603,7 +686,7 @@ function handleTouchStart(event) {
     const object = selectObjectNear(point) || selectedObject;
     if (!object) return;
     selectedObject = object;
-    const worldPoint = screenToWorld(point.x, point.y, object.position.z);
+    const worldPoint = screenToWorldAtDistance(point.x, point.y, objectDistance(object));
     gestureState.mode = "touch-drag";
     gestureState.object = object;
     gestureState.dragOffset.copy(object.position).sub(worldPoint);
@@ -631,7 +714,7 @@ function handleTouchMove(event) {
 
   if (gestureState.mode === "touch-drag" && event.touches.length === 1) {
     const point = touchPoint(event.touches[0]);
-    const worldPoint = screenToWorld(point.x, point.y, gestureState.object.position.z);
+    const worldPoint = screenToWorldAtDistance(point.x, point.y, objectDistance(gestureState.object));
     gestureState.object.position.copy(worldPoint.add(gestureState.dragOffset));
   }
 
@@ -667,3 +750,4 @@ loadAssets().catch(() => {
 });
 connectWs();
 enableCameraGestures();
+enableSpatialMode();

@@ -95,7 +95,10 @@ Gestos no mobile AR:
 - Durante manipulacao, a imagem fica um pouco transparente para facilitar ver a mao na camera
 - O ponto branco/azul na tela mostra a mao rastreada; azul indica pinca ativa
 - Se os gestos nao iniciarem automaticamente no celular, toque no botao `Gestos`
+- Toque em `360` para ativar a ancoragem espacial por orientacao do celular
+- Com `360` ativo, a imagem fica presa a uma direcao do ambiente: ao girar o celular ela sai da tela e volta quando voce olha para o mesmo ponto
 
+Limitacao atual: o modo `360` usa giroscopio/orientacao do aparelho, entao ancora rotacao em 360 graus, mas ainda nao faz SLAM/ARCore com profundidade e translacao real como Meta Quest. A etapa seguinte para isso e WebXR/ARCore ou app nativo.
 Ou manualmente:
 
 ```powershell
