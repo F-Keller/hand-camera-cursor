@@ -18,6 +18,7 @@ FRAME_HEIGHT = 360
 CURSOR_SMOOTHING = 0.48
 DEAD_ZONE_PIXELS = 2
 ACTION_HOLD_SECONDS = 2.0
+ACTION_FLASH_SECONDS = 0.45
 DWELL_CLICK_SECONDS = 3.0
 DWELL_RADIUS_PIXELS = 24
 DWELL_COOLDOWN_SECONDS = 1.0
@@ -195,21 +196,33 @@ class CursorState:
     pending_started_at: float = 0.0
     pending_frame_point: tuple[int, int] | None = None
     scroll_active_direction: str | None = None
+    feedback_action: str | None = None
+    feedback_until: float = 0.0
 
 
 def distance(a, b) -> float:
     return math.hypot(a.x - b.x, a.y - b.y)
 
 
+def landmark_distance(landmarks, first_id: int, second_id: int) -> float:
+    return math.hypot(
+        landmarks[first_id].x - landmarks[second_id].x,
+        landmarks[first_id].y - landmarks[second_id].y,
+    )
+
+
 def is_finger_extended(landmarks, tip_id: int, pip_id: int) -> bool:
-    return landmarks[tip_id].y < landmarks[pip_id].y
+    wrist_to_tip = landmark_distance(landmarks, 0, tip_id)
+    wrist_to_pip = landmark_distance(landmarks, 0, pip_id)
+    return wrist_to_tip > wrist_to_pip * 1.12
 
 
 def is_thumb_extended(landmarks) -> bool:
-    thumb_tip = landmarks[4]
-    thumb_ip = landmarks[3]
-    wrist = landmarks[0]
-    return thumb_tip.y < thumb_ip.y - 0.035 and thumb_tip.y < wrist.y
+    wrist_to_tip = landmark_distance(landmarks, 0, 4)
+    wrist_to_ip = landmark_distance(landmarks, 0, 3)
+    index_mcp_to_thumb = landmark_distance(landmarks, 5, 4)
+    index_mcp_to_thumb_ip = landmark_distance(landmarks, 5, 3)
+    return wrist_to_tip > wrist_to_ip * 1.08 and index_mcp_to_thumb > index_mcp_to_thumb_ip * 1.05
 
 
 def finger_states(landmarks) -> dict[str, bool]:
@@ -235,6 +248,13 @@ def index_middle_only(landmarks) -> bool:
 def pinky_only(landmarks) -> bool:
     states = finger_states(landmarks)
     return states["pinky"] and not states["thumb"] and not states["index"] and not states["middle"] and not states["ring"]
+
+
+def right_click_gesture(landmarks) -> bool:
+    states = finger_states(landmarks)
+    pinky_only_gesture = states["pinky"] and not states["thumb"] and not states["index"] and not states["middle"] and not states["ring"]
+    ring_pinky_gesture = states["ring"] and states["pinky"] and not states["index"] and not states["middle"]
+    return pinky_only_gesture or ring_pinky_gesture
 
 
 def reset_gesture_state(state: CursorState) -> None:
@@ -275,6 +295,11 @@ def clear_pending_action(state: CursorState) -> None:
     state.pending_action = None
     state.pending_started_at = 0.0
     state.pending_frame_point = None
+
+
+def flash_action(state: CursorState, action: str, now: float) -> None:
+    state.feedback_action = action
+    state.feedback_until = now + ACTION_FLASH_SECONDS
 
 
 def normalized_to_screen(x: float, y: float, screen_width: int, screen_height: int) -> tuple[int, int]:
@@ -356,13 +381,29 @@ def handle_left_click(state: CursorState, landmarks, now: float) -> str | None:
 
 
 def handle_right_click(state: CursorState, landmarks, now: float) -> str | None:
-    if not pinky_only(landmarks):
+    if not right_click_gesture(landmarks):
         return None
 
     if now - state.last_right_click_at < RIGHT_CLICK_COOLDOWN_SECONDS:
         return None
 
     return "clique direito"
+
+
+def choose_primary_hand(state: CursorState, multi_hand_landmarks, screen_width: int, screen_height: int):
+    if len(multi_hand_landmarks) == 1 or state.x == 0 and state.y == 0:
+        return multi_hand_landmarks[0]
+
+    best_hand = multi_hand_landmarks[0]
+    best_distance = float("inf")
+    for hand_landmarks in multi_hand_landmarks:
+        index_tip = hand_landmarks.landmark[8]
+        screen_x, screen_y = normalized_to_screen(index_tip.x, index_tip.y, screen_width, screen_height)
+        cursor_distance = math.hypot(screen_x - state.x, screen_y - state.y)
+        if cursor_distance < best_distance:
+            best_distance = cursor_distance
+            best_hand = hand_landmarks
+    return best_hand
 
 
 def get_scroll_direction(state: CursorState, landmarks, now: float) -> str | None:
@@ -515,9 +556,10 @@ def main() -> None:
     hands_module = mp.solutions.hands
     drawing_module = mp.solutions.drawing_utils
 
-    cap = cv2.VideoCapture(CAMERA_INDEX)
+    cap = cv2.VideoCapture(CAMERA_INDEX, cv2.CAP_DSHOW)
     cap.set(cv2.CAP_PROP_FRAME_WIDTH, FRAME_WIDTH)
     cap.set(cv2.CAP_PROP_FRAME_HEIGHT, FRAME_HEIGHT)
+    cap.set(cv2.CAP_PROP_FPS, 30)
     cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
 
     if not cap.isOpened():
@@ -529,8 +571,8 @@ def main() -> None:
     with hands_module.Hands(
         max_num_hands=2,
         model_complexity=0,
-        min_detection_confidence=0.65,
-        min_tracking_confidence=0.65,
+        min_detection_confidence=0.55,
+        min_tracking_confidence=0.55,
     ) as hands:
         while True:
             ok, frame = cap.read()
@@ -539,6 +581,7 @@ def main() -> None:
 
             frame = cv2.flip(frame, 1)
             rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+            rgb.flags.writeable = False
             results = hands.process(rgb)
             now = time.monotonic()
 
@@ -554,9 +597,11 @@ def main() -> None:
             paused = control_panel.is_paused()
             if not paused and results.multi_hand_landmarks:
                 multi_hand_landmarks = results.multi_hand_landmarks
-                hand_landmarks = multi_hand_landmarks[0]
+                hand_landmarks = choose_primary_hand(state, multi_hand_landmarks, screen_width, screen_height)
                 landmarks = hand_landmarks.landmark
                 index_tip = landmarks[8]
+                states = finger_states(landmarks)
+                active_fingers = " ".join(name for name, active in states.items() if active) or "nenhum"
 
                 target_x, target_y = normalized_to_screen(
                     index_tip.x,
@@ -590,19 +635,23 @@ def main() -> None:
                             state.last_left_click_at = now
                             state.dwell_started_at = 0
                             left_click_action = pending_action
+                            flash_action(state, "OK esquerdo", now)
                         elif pending_action == "clique direito":
                             pyautogui.rightClick()
                             state.last_right_click_at = now
                             state.dwell_started_at = 0
                             right_click_action = pending_action
+                            flash_action(state, "OK direito", now)
                         elif pending_action == "arrastar":
                             pyautogui.mouseDown()
                             state.drag_active = True
                             state.dwell_started_at = 0
                             drag_action = "pegando / arrastando"
+                            flash_action(state, "OK arrastar", now)
                         elif pending_action.startswith("scroll para"):
                             state.scroll_active_direction = pending_action
                             scroll_action = perform_scroll_direction(pending_action, now, state)
+                            flash_action(state, "OK scroll", now)
                         clear_pending_action(state)
                     elif state.scroll_active_direction:
                         scroll_action = perform_scroll_direction(state.scroll_active_direction, now, state)
@@ -627,6 +676,7 @@ def main() -> None:
                             state.zoom_active = True
                             state.last_two_hand_distance = None
                             two_hand_action = "zoom pinça ativo"
+                            flash_action(state, "OK zoom", now)
                             clear_pending_action(state)
                     elif two_hand_action is None:
                         clear_pending_action(state)
@@ -651,7 +701,10 @@ def main() -> None:
                 if state.pending_action:
                     progress = (now - state.pending_started_at) / ACTION_HOLD_SECONDS
                     control_panel.set_radar(cursor_x, cursor_y, state.pending_action, progress)
+                elif state.feedback_action and now < state.feedback_until:
+                    control_panel.set_radar(cursor_x, cursor_y, state.feedback_action, 1.0)
                 else:
+                    state.feedback_action = None
                     control_panel.clear_radar()
 
                 for visible_hand in multi_hand_landmarks:
@@ -669,8 +722,10 @@ def main() -> None:
             draw_status(frame, f"Status: {'pausado' if paused else 'ativo'}", 30)
             draw_status(frame, f"Acao: {last_action}", 62)
             draw_status(frame, "P: pausar | Q: sair | canto da tela: emergencia", 94, (255, 255, 255))
-            draw_status(frame, "Pinca indicador: arrastar | V: esquerdo | mindinho: direito", 126, (255, 255, 255))
+            draw_status(frame, "Pinca indicador: arrastar | V: esquerdo | mindinho/anelar+mindinho: direito", 126, (255, 255, 255))
             draw_status(frame, "Punho fechado: scroll | pinca dupla: zoom", 158, (255, 255, 255))
+            if not paused and results.multi_hand_landmarks:
+                draw_status(frame, f"Dedos lidos: {active_fingers}", 190, (30, 220, 255))
 
             cv2.imshow("Hand Camera Cursor", frame)
 

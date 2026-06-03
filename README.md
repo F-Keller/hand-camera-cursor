@@ -18,6 +18,7 @@ Sim. A melhor maneira e usar visao computacional para detectar pontos da mao em 
 - Movimento da mao: move o cursor
 - Indicador + dedo medio levantados em V: clique esquerdo
 - Somente mindinho levantado: clique direito
+- Anelar + mindinho levantados: tambem faz clique direito
 - Pinca com polegar + indicador: pega/arrasta
 - Abrir a pinca polegar + indicador: solta
 - Punho totalmente fechado: arma o scroll
@@ -29,6 +30,7 @@ Sim. A melhor maneira e usar visao computacional para detectar pontos da mao em 
 - Mao fora da camera: pausa o controle
 
 As acoes principais usam uma confirmacao visual de 2 segundos com um radar sobre o cursor.
+Na janela da camera, a linha `Dedos lidos` mostra quais dedos o sistema esta reconhecendo.
 
 ## Cuidados importantes
 
