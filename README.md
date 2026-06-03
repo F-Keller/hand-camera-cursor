@@ -28,6 +28,30 @@ Sim. A melhor maneira e usar visao computacional para detectar pontos da mao em 
 - Ter uma tecla de emergencia para pausar o sistema
 - Comecar com uma unica mao antes de gestos mais avancados
 
+## Como rodar
+
+Antes de rodar, instale Python 3.11+ pelo site oficial e marque a opcao `Add python.exe to PATH`.
+
+No PowerShell, dentro desta pasta:
+
+```powershell
+.\run.ps1
+```
+
+Ou manualmente:
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe .\src\hand_camera_cursor.py
+```
+
+## Controles
+
+- `P`: pausa ou retoma o controle
+- `Q`: fecha o programa
+- mover o mouse para um dos cantos da tela: emergencia do PyAutoGUI
+
 ## Proxima etapa
 
-Criar um prototipo Python com webcam, rastreamento da mao e movimento basico do cursor.
+Testar com a sua webcam e ajustar sensibilidade, suavizacao, tempo de clique e limites da area de captura.
