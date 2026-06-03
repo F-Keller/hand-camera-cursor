@@ -16,11 +16,13 @@ Sim. A melhor maneira e usar visao computacional para detectar pontos da mao em 
 ## Gestos
 
 - Movimento da mao: move o cursor
-- Cursor parado por 3 segundos: clique
+- Somente polegar levantado: clique esquerdo
+- Somente mindinho levantado: clique direito
 - Pinca com polegar + indicador: pega/arrasta
 - Abrir a pinca polegar + indicador: solta
-- Indicador + dedo medio levantados: scroll
-- Pinca com polegar + dedo medio: clique direito
+- Indicador + dedo medio apontando para cima: scroll para cima
+- Indicador + dedo medio apontando para baixo: scroll para baixo
+- Indicador + dedo medio apontando para os lados: scroll horizontal
 - Duas maos afastando: zoom in
 - Duas maos aproximando: zoom out
 - Mao fora da camera: pausa o controle
