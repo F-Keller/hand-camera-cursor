@@ -6,3 +6,8 @@ venv/
 dist/
 build/
 *.log
+node_modules/
+mobile-ar/dist/
+desktop-agent/.env
+shared-library/*
+!shared-library/.gitkeep

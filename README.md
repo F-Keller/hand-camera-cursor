@@ -56,6 +56,34 @@ No PowerShell, dentro desta pasta:
 
 Ou de dois cliques em `start.bat`.
 
+## MVP Mobile AR
+
+Tambem existe um MVP mobile para testar a ideia de objetos flutuantes pela camera do celular.
+
+```powershell
+.\start-ar.ps1
+```
+
+Depois acesse pelo celular usando o IP do computador na mesma rede:
+
+```text
+http://IP_DO_COMPUTADOR:8787
+```
+
+O MVP atual permite:
+
+- abrir a camera do celular
+- conectar no agente desktop local
+- enviar imagens, videos e audios para a biblioteca do PC
+- enviar imagens, videos e audios escolhidos no proprio celular
+- colar links do YouTube, Chrome ou outros sites e fixa-los como paineis flutuantes
+- escolher um arquivo e fixa-lo como objeto flutuante na camera
+- remover o objeto pelo botao `x`
+
+Para acesso fora da rede local, use um tunel como Cloudflare Tunnel ou Tailscale apontando para a porta `8787`.
+
+Observacao: navegadores mobile nao permitem acessar diretamente abas de outros apps, arquivos privados de apps ou a interface nativa do YouTube/Chrome. Para isso, a etapa seguinte deve ser um app nativo Android/iOS com Share Target, captura de tela autorizada e integracao mais profunda com o sistema.
+
 Ou manualmente:
 
 ```powershell
