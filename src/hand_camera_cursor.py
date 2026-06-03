@@ -15,10 +15,11 @@ CAMERA_INDEX = 0
 FRAME_WIDTH = 640
 FRAME_HEIGHT = 360
 
-CURSOR_SMOOTHING = 0.48
+CURSOR_SMOOTHING = 0.58
 DEAD_ZONE_PIXELS = 2
 ACTION_HOLD_SECONDS = 1.0
 ACTION_FLASH_SECONDS = 0.45
+CLICK_STABLE_RADIUS_PIXELS = 55
 DWELL_CLICK_SECONDS = 3.0
 DWELL_RADIUS_PIXELS = 24
 DWELL_COOLDOWN_SECONDS = 1.0
@@ -46,6 +47,7 @@ class ControlPanel:
         self.stopped = threading.Event()
         self._lock = threading.Lock()
         self._radar: tuple[int, int, str, float] | None = None
+        self._activity: tuple[str, float, str] = ("pronto", 0.0, "-")
         self._thread = threading.Thread(target=self._run, daemon=True)
 
     def start(self) -> None:
@@ -74,9 +76,17 @@ class ControlPanel:
         with self._lock:
             self._radar = None
 
+    def set_activity(self, action: str, progress: float = 0.0, fingers: str = "-") -> None:
+        with self._lock:
+            self._activity = (action, max(0.0, min(progress, 1.0)), fingers)
+
     def _get_radar(self) -> tuple[int, int, str, float] | None:
         with self._lock:
             return self._radar
+
+    def _get_activity(self) -> tuple[str, float, str]:
+        with self._lock:
+            return self._activity
 
     def _make_click_through(self, window: tk.Toplevel) -> None:
         hwnd = window.winfo_id()
@@ -86,17 +96,24 @@ class ControlPanel:
     def _run(self) -> None:
         root = tk.Tk()
         root.title("Hand Camera Cursor")
-        root.geometry("260x150+40+40")
+        root.geometry("320x230+40+40")
         root.resizable(False, False)
         root.attributes("-topmost", True)
 
         status_var = tk.StringVar()
         button_var = tk.StringVar()
+        action_var = tk.StringVar(value="Acao: pronto")
+        progress_var = tk.StringVar(value="Progresso: 0%")
+        fingers_var = tk.StringVar(value="Dedos: -")
 
         def refresh_labels() -> None:
             is_paused = self.paused.is_set()
+            action, progress, fingers = self._get_activity()
             status_var.set("Camera pausada" if is_paused else "Camera controlando cursor")
             button_var.set("Retomar camera" if is_paused else "Pausar camera")
+            action_var.set(f"Acao: {action}")
+            progress_var.set(f"Progresso: {int(progress * 100)}%")
+            fingers_var.set(f"Dedos: {fingers}")
             if not self.stopped.is_set():
                 root.after(150, refresh_labels)
             else:
@@ -106,7 +123,10 @@ class ControlPanel:
             self.stopped.set()
             root.destroy()
 
-        tk.Label(root, textvariable=status_var, font=("Segoe UI", 11)).pack(pady=(18, 8))
+        tk.Label(root, textvariable=status_var, font=("Segoe UI", 11, "bold")).pack(pady=(16, 6))
+        tk.Label(root, textvariable=action_var, font=("Segoe UI", 10)).pack(anchor="w", padx=18)
+        tk.Label(root, textvariable=progress_var, font=("Segoe UI", 10)).pack(anchor="w", padx=18)
+        tk.Label(root, textvariable=fingers_var, font=("Segoe UI", 10)).pack(anchor="w", padx=18, pady=(0, 8))
         tk.Button(root, textvariable=button_var, command=self.toggle_pause, width=22, height=2).pack(pady=4)
         tk.Button(root, text="Fechar programa", command=close, width=22).pack(pady=(8, 0))
 
@@ -310,6 +330,13 @@ def confirm_action(state: CursorState, action: str | None, now: float, frame_poi
         state.pending_frame_point = frame_point
         return False
 
+    if action in {"clique esquerdo", "clique direito"} and state.pending_frame_point and frame_point:
+        moved = math.hypot(frame_point[0] - state.pending_frame_point[0], frame_point[1] - state.pending_frame_point[1])
+        if moved > CLICK_STABLE_RADIUS_PIXELS:
+            state.pending_started_at = now
+            state.pending_frame_point = frame_point
+            return False
+
     state.pending_frame_point = frame_point
     return now - state.pending_started_at >= ACTION_HOLD_SECONDS
 
@@ -335,6 +362,12 @@ def normalized_to_screen(x: float, y: float, screen_width: int, screen_height: i
 def palm_center(landmarks) -> tuple[float, float]:
     points = [landmarks[0], landmarks[5], landmarks[9], landmarks[13], landmarks[17]]
     return sum(point.x for point in points) / len(points), sum(point.y for point in points) / len(points)
+
+
+def cursor_anchor(landmarks) -> tuple[float, float]:
+    if closed_fist(landmarks):
+        return palm_center(landmarks)
+    return landmarks[8].x, landmarks[8].y
 
 
 def move_cursor(state: CursorState, target_x: int, target_y: int) -> tuple[int, int]:
@@ -531,43 +564,6 @@ def draw_status(frame, text: str, y: int, color=(40, 220, 120)) -> None:
     cv2.putText(frame, text, (18, y), cv2.FONT_HERSHEY_SIMPLEX, 0.7, color, 2, cv2.LINE_AA)
 
 
-def frame_point_from_landmark(frame, landmark) -> tuple[int, int]:
-    height, width = frame.shape[:2]
-    return int(landmark.x * width), int(landmark.y * height)
-
-
-def draw_radar(frame, state: CursorState, now: float) -> None:
-    if not state.pending_action or not state.pending_frame_point:
-        return
-
-    progress = min((now - state.pending_started_at) / ACTION_HOLD_SECONDS, 1.0)
-    center = state.pending_frame_point
-    radius = 28
-    cv2.circle(frame, center, radius, (255, 255, 255), 2, cv2.LINE_AA)
-    cv2.ellipse(
-        frame,
-        center,
-        (radius, radius),
-        -90,
-        0,
-        int(360 * progress),
-        (30, 220, 255),
-        4,
-        cv2.LINE_AA,
-    )
-    cv2.circle(frame, center, 5, (30, 220, 255), -1, cv2.LINE_AA)
-    cv2.putText(
-        frame,
-        state.pending_action,
-        (max(center[0] - 60, 8), max(center[1] - 38, 24)),
-        cv2.FONT_HERSHEY_SIMPLEX,
-        0.55,
-        (30, 220, 255),
-        2,
-        cv2.LINE_AA,
-    )
-
-
 def main() -> None:
     pyautogui.FAILSAFE = True
     pyautogui.PAUSE = 0
@@ -618,6 +614,7 @@ def main() -> None:
                 break
 
             paused = control_panel.is_paused()
+            active_fingers = "-"
             if not paused and results.multi_hand_landmarks:
                 multi_hand_landmarks = results.multi_hand_landmarks
                 hand_landmarks = choose_primary_hand(state, multi_hand_landmarks, screen_width, screen_height)
@@ -625,15 +622,15 @@ def main() -> None:
                 index_tip = landmarks[8]
                 states = finger_states(landmarks)
                 active_fingers = " ".join(name for name, active in states.items() if active) or "nenhum"
+                anchor_x, anchor_y = cursor_anchor(landmarks)
 
                 target_x, target_y = normalized_to_screen(
-                    index_tip.x,
-                    index_tip.y,
+                    anchor_x,
+                    anchor_y,
                     screen_width,
                     screen_height,
                 )
                 cursor_x, cursor_y = move_cursor(state, target_x, target_y)
-                cursor_frame_point = frame_point_from_landmark(frame, index_tip)
 
                 two_hand_action = handle_two_hand_zoom(state, multi_hand_landmarks, now)
                 left_click_action = None
@@ -742,13 +739,17 @@ def main() -> None:
                 if not paused:
                     last_action = "mao nao detectada"
 
+            if state.pending_action:
+                panel_progress = (now - state.pending_started_at) / ACTION_HOLD_SECONDS
+                control_panel.set_activity(f"confirmando {state.pending_action}", panel_progress, active_fingers)
+            elif state.feedback_action and now < state.feedback_until:
+                control_panel.set_activity(state.feedback_action, 1.0, active_fingers)
+            else:
+                control_panel.set_activity(last_action, 0.0, active_fingers)
+
             draw_status(frame, f"Status: {'pausado' if paused else 'ativo'}", 30)
-            draw_status(frame, f"Acao: {last_action}", 62)
-            draw_status(frame, "P: pausar | Q: sair | canto da tela: emergencia", 94, (255, 255, 255))
-            draw_status(frame, "Mao aberta/V: esquerdo | mindinho/anelar+mindinho: direito", 126, (255, 255, 255))
-            draw_status(frame, "Punho fechado: scroll | pinca dupla: zoom", 158, (255, 255, 255))
-            if not paused and results.multi_hand_landmarks:
-                draw_status(frame, f"Dedos lidos: {active_fingers}", 190, (30, 220, 255))
+            draw_status(frame, "P: pausar | Q: sair | canto da tela: emergencia", 62, (255, 255, 255))
+            draw_status(frame, "Painel flutuante mostra acao, progresso e dedos", 94, (255, 255, 255))
 
             cv2.imshow("Hand Camera Cursor", frame)
 

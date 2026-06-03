@@ -31,7 +31,7 @@ Sim. A melhor maneira e usar visao computacional para detectar pontos da mao em 
 - Mao fora da camera: pausa o controle
 
 As acoes principais usam uma confirmacao visual de 1 segundo com um radar sobre o cursor.
-Na janela da camera, a linha `Dedos lidos` mostra quais dedos o sistema esta reconhecendo.
+O painel flutuante mostra a acao atual, progresso e dedos reconhecidos; a camera fica apenas para diagnostico visual da captura.
 
 ## Cuidados importantes
 
