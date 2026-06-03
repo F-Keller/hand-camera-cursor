@@ -93,6 +93,8 @@ Gestos no mobile AR:
 - Um dedo na tela sobre a imagem: move como fallback
 - Dois dedos na tela sobre a imagem: redimensiona como fallback
 - Durante manipulacao, a imagem fica um pouco transparente para facilitar ver a mao na camera
+- O ponto branco/azul na tela mostra a mao rastreada; azul indica pinca ativa
+- Se os gestos nao iniciarem automaticamente no celular, toque no botao `Gestos`
 
 Ou manualmente:
 

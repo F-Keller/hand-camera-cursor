@@ -27,6 +27,7 @@ app.innerHTML = `
         <input id="upload" type="file" multiple accept="image/*,video/*,audio/*" />
       </label>
       <button id="place">Fixar</button>
+      <button id="enableGestures">Gestos</button>
     </div>
   </div>
 `;
@@ -40,6 +41,7 @@ const uploadEl = document.querySelector("#upload");
 const urlForm = document.querySelector("#urlForm");
 const urlInput = document.querySelector("#urlInput");
 const placeButton = document.querySelector("#place");
+const enableGesturesButton = document.querySelector("#enableGestures");
 const closeButton = document.querySelector("#closeObject");
 const pinchDot = document.querySelector("#pinchDot");
 const gestureStatus = document.querySelector("#gestureStatus");
@@ -52,6 +54,7 @@ let selectedObject = null;
 let handLandmarker = null;
 let lastHandVideoTime = -1;
 let assetStore = [];
+let gestureLoopStarted = false;
 const objects = [];
 const gestureState = {
   mode: "idle",
@@ -61,6 +64,7 @@ const gestureState = {
   scaleBase: 1,
   touchStartDistance: 1,
   touchStartScale: 1,
+  smoothedPinch: null,
 };
 
 const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
@@ -95,10 +99,11 @@ async function startCamera() {
 }
 
 async function startHandTracking() {
+  if (handLandmarker) return;
   const vision = await FilesetResolver.forVisionTasks(
     "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.23/wasm",
   );
-  handLandmarker = await HandLandmarker.createFromOptions(vision, {
+  const options = {
     baseOptions: {
       modelAssetPath:
         "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",
@@ -106,11 +111,37 @@ async function startHandTracking() {
     },
     runningMode: "VIDEO",
     numHands: 2,
-    minHandDetectionConfidence: 0.55,
-    minHandPresenceConfidence: 0.55,
-    minTrackingConfidence: 0.55,
-  });
-  setGestureStatus("pinça move, duas pinças dão zoom");
+    minHandDetectionConfidence: 0.48,
+    minHandPresenceConfidence: 0.48,
+    minTrackingConfidence: 0.48,
+  };
+
+  try {
+    handLandmarker = await HandLandmarker.createFromOptions(vision, options);
+    setGestureStatus("camera ativa: pinça move, duas pinças dão zoom");
+  } catch {
+    handLandmarker = await HandLandmarker.createFromOptions(vision, {
+      ...options,
+      baseOptions: { ...options.baseOptions, delegate: "CPU" },
+    });
+    setGestureStatus("camera ativa em modo compatibilidade");
+  }
+}
+
+async function enableCameraGestures() {
+  try {
+    if (!video.srcObject) {
+      await startCamera();
+    }
+    await startHandTracking();
+    if (!gestureLoopStarted) {
+      gestureLoopStarted = true;
+      processGestures();
+    }
+  } catch {
+    setStatus("Gestos indisponiveis. Use toque na tela.", false);
+    setGestureStatus("indisponiveis, use toque na tela");
+  }
 }
 
 function resize() {
@@ -131,7 +162,7 @@ function clamp(value, min, max) {
 
 function landmarkToScreen(landmark) {
   return {
-    x: (1 - landmark.x) * innerWidth,
+    x: landmark.x * innerWidth,
     y: landmark.y * innerHeight,
   };
 }
@@ -150,9 +181,17 @@ function getPinch(hand) {
     y: (thumbScreen.y + indexScreen.y) / 2,
   };
   return {
-    active: Math.hypot(thumb.x - index.x, thumb.y - index.y) < 0.06,
+    active: Math.hypot(thumb.x - index.x, thumb.y - index.y) < 0.085,
     center,
     distance: distance2d(thumbScreen, indexScreen),
+  };
+}
+
+function smoothPoint(previous, next, amount = 0.35) {
+  if (!previous) return next;
+  return {
+    x: previous.x + (next.x - previous.x) * amount,
+    y: previous.y + (next.y - previous.y) * amount,
   };
 }
 
@@ -199,6 +238,7 @@ function endGesture() {
   }
   gestureState.mode = "idle";
   gestureState.object = null;
+  gestureState.smoothedPinch = null;
   pinchDot.style.display = "none";
 }
 
@@ -381,24 +421,26 @@ function updateCloseButton() {
   closeButton.style.top = `${y - 42}px`;
 }
 
-function updatePinchDot(pinch) {
-  if (!pinch?.active) {
+function updatePinchDot(pinch, visible = true) {
+  if (!pinch || !visible) {
     pinchDot.style.display = "none";
     return;
   }
+  gestureState.smoothedPinch = smoothPoint(gestureState.smoothedPinch, pinch.center);
   pinchDot.style.display = "block";
-  pinchDot.style.left = `${pinch.center.x}px`;
-  pinchDot.style.top = `${pinch.center.y}px`;
+  pinchDot.classList.toggle("active", pinch.active);
+  pinchDot.style.left = `${gestureState.smoothedPinch.x}px`;
+  pinchDot.style.top = `${gestureState.smoothedPinch.y}px`;
 }
 
 function handleSinglePinch(pinch) {
+  updatePinchDot(pinch);
+
   if (!pinch.active) {
     if (gestureState.mode === "drag") endGesture();
-    setGestureStatus("pinça move, duas pinças dão zoom");
+    setGestureStatus("mao detectada, feche polegar + indicador");
     return;
   }
-
-  updatePinchDot(pinch);
 
   if (gestureState.mode !== "drag") {
     const object = selectObjectNear(pinch.center) || selectedObject;
@@ -434,9 +476,7 @@ function handleTwoHandScale(first, second) {
     y: (first.center.y + second.center.y) / 2,
   };
   const currentDistance = Math.max(distance2d(first.center, second.center), 1);
-  pinchDot.style.display = "block";
-  pinchDot.style.left = `${center.x}px`;
-  pinchDot.style.top = `${center.y}px`;
+  updatePinchDot({ active: true, center });
 
   if (gestureState.mode !== "scale") {
     const object = selectObjectNear(center) || selectedObject;
@@ -484,7 +524,7 @@ function processGestures() {
       handleSinglePinch(getPinch(hands[0]));
     } else {
       endGesture();
-      setGestureStatus("mao nao detectada");
+      setGestureStatus("aproxime a mao da camera");
     }
   }
 
@@ -525,6 +565,8 @@ placeButton.onclick = () => {
   selectedAsset = asset;
   placeAsset(asset);
 };
+
+enableGesturesButton.onclick = enableCameraGestures;
 
 uploadEl.onchange = () => uploadFiles(uploadEl.files);
 
@@ -624,10 +666,4 @@ loadAssets().catch(() => {
   setStatus("Nao foi possivel carregar biblioteca", false);
 });
 connectWs();
-startCamera()
-  .then(() => startHandTracking())
-  .then(() => processGestures())
-  .catch(() => {
-    setStatus("Camera/gestos indisponiveis. Use toque na tela.", false);
-    setGestureStatus("indisponiveis, use toque na tela");
-  });
+enableCameraGestures();

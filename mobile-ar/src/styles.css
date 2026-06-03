@@ -24,7 +24,6 @@ canvas {
 
 #camera {
   object-fit: cover;
-  transform: scaleX(-1);
 }
 
 #scene {
@@ -180,8 +179,14 @@ input[type="file"] {
   margin-left: -13px;
   margin-top: -13px;
   border-radius: 999px;
-  border: 2px solid white;
-  background: rgba(30, 220, 255, 0.36);
-  box-shadow: 0 0 0 8px rgba(30, 220, 255, 0.18);
+  border: 2px solid rgba(255, 255, 255, 0.76);
+  background: rgba(255, 255, 255, 0.2);
+  box-shadow: 0 0 0 8px rgba(255, 255, 255, 0.12);
   pointer-events: none;
+}
+
+.pinch-dot.active {
+  border-color: white;
+  background: rgba(30, 220, 255, 0.42);
+  box-shadow: 0 0 0 8px rgba(30, 220, 255, 0.22);
 }
