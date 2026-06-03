@@ -32,11 +32,15 @@ Sim. A melhor maneira e usar visao computacional para detectar pontos da mao em 
 
 Antes de rodar, instale Python 3.11+ pelo site oficial e marque a opcao `Add python.exe to PATH`.
 
+Agora o projeto ja tem um ambiente `.venv` pronto nesta maquina.
+
 No PowerShell, dentro desta pasta:
 
 ```powershell
 .\run.ps1
 ```
+
+Ou de dois cliques em `start.bat`.
 
 Ou manualmente:
 
