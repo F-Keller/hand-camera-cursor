@@ -11,11 +11,11 @@ import pyautogui
 
 
 CAMERA_INDEX = 0
-FRAME_WIDTH = 960
-FRAME_HEIGHT = 540
+FRAME_WIDTH = 640
+FRAME_HEIGHT = 360
 
-CURSOR_SMOOTHING = 0.12
-DEAD_ZONE_PIXELS = 14
+CURSOR_SMOOTHING = 0.18
+DEAD_ZONE_PIXELS = 10
 DWELL_CLICK_SECONDS = 3.0
 DWELL_RADIUS_PIXELS = 24
 DWELL_COOLDOWN_SECONDS = 1.0
@@ -27,10 +27,11 @@ PINCH_CLOSE_DISTANCE = 0.035
 PINCH_RELEASE_DISTANCE = 0.080
 RIGHT_CLICK_COOLDOWN_SECONDS = 0.8
 LEFT_CLICK_COOLDOWN_SECONDS = 0.8
-SCROLL_COOLDOWN_SECONDS = 0.18
-SCROLL_DIRECTION_THRESHOLD = 0.060
-SCROLL_AMOUNT = 5
-HORIZONTAL_SCROLL_AMOUNT = 4
+SCROLL_COOLDOWN_SECONDS = 0.08
+SCROLL_DIRECTION_THRESHOLD = 0.035
+SCROLL_AMOUNT = 6
+HORIZONTAL_SCROLL_AMOUNT = 5
+FIST_SCROLL_RELEASE_SECONDS = 0.25
 TWO_HAND_ZOOM_MIN_CHANGE = 0.085
 TWO_HAND_ZOOM_ARM_SECONDS = 0.65
 
@@ -104,7 +105,9 @@ class CursorState:
     drag_active: bool = False
     last_right_click_at: float = 0.0
     last_left_click_at: float = 0.0
+    scroll_anchor_x: float | None = None
     scroll_anchor_y: float | None = None
+    fist_scroll_last_seen_at: float = 0.0
     last_scroll_at: float = 0.0
     last_two_hand_distance: float | None = None
     two_hand_started_at: float = 0.0
@@ -132,9 +135,9 @@ def finger_states(landmarks) -> dict[str, bool]:
     }
 
 
-def index_middle_only(landmarks) -> bool:
+def closed_fist(landmarks) -> bool:
     states = finger_states(landmarks)
-    return states["index"] and states["middle"] and not states["ring"] and not states["pinky"]
+    return not states["index"] and not states["middle"] and not states["ring"] and not states["pinky"]
 
 
 def thumb_only(landmarks) -> bool:
@@ -153,6 +156,7 @@ def reset_gesture_state(state: CursorState) -> None:
         state.drag_active = False
     state.dwell_started_at = 0
     state.last_pinch_distance = None
+    state.scroll_anchor_x = None
     state.scroll_anchor_y = None
     state.last_two_hand_distance = None
     state.two_hand_started_at = 0.0
@@ -163,6 +167,11 @@ def normalized_to_screen(x: float, y: float, screen_width: int, screen_height: i
     screen_x = int(np.interp(x, [0.08, 0.92], [0, screen_width]))
     screen_y = int(np.interp(y, [0.10, 0.90], [0, screen_height]))
     return screen_x, screen_y
+
+
+def palm_center(landmarks) -> tuple[float, float]:
+    points = [landmarks[0], landmarks[5], landmarks[9], landmarks[13], landmarks[17]]
+    return sum(point.x for point in points) / len(points), sum(point.y for point in points) / len(points)
 
 
 def move_cursor(state: CursorState, target_x: int, target_y: int) -> tuple[int, int]:
@@ -251,29 +260,35 @@ def handle_right_click(state: CursorState, landmarks, now: float) -> str | None:
 
 
 def handle_scroll(state: CursorState, landmarks, now: float) -> str | None:
-    if not index_middle_only(landmarks) or state.drag_active:
+    if not closed_fist(landmarks) or state.drag_active:
+        if now - state.fist_scroll_last_seen_at > FIST_SCROLL_RELEASE_SECONDS:
+            state.scroll_anchor_x = None
+            state.scroll_anchor_y = None
         return None
 
-    if now - state.last_scroll_at < SCROLL_COOLDOWN_SECONDS:
-        return "modo scroll"
+    state.fist_scroll_last_seen_at = now
+    current_x, current_y = palm_center(landmarks)
+    if state.scroll_anchor_x is None or state.scroll_anchor_y is None:
+        state.scroll_anchor_x = current_x
+        state.scroll_anchor_y = current_y
+        return "modo scroll punho"
 
-    tip_x = (landmarks[8].x + landmarks[12].x) / 2
-    tip_y = (landmarks[8].y + landmarks[12].y) / 2
-    base_x = (landmarks[5].x + landmarks[9].x) / 2
-    base_y = (landmarks[5].y + landmarks[9].y) / 2
-    dx = tip_x - base_x
-    dy = tip_y - base_y
+    if now - state.last_scroll_at < SCROLL_COOLDOWN_SECONDS:
+        return "modo scroll punho"
+
+    dx = current_x - state.scroll_anchor_x
+    dy = current_y - state.scroll_anchor_y
 
     if abs(dx) < SCROLL_DIRECTION_THRESHOLD and abs(dy) < SCROLL_DIRECTION_THRESHOLD:
-        return "modo scroll"
+        return "modo scroll punho"
 
     if abs(dy) >= abs(dx):
         if dy < 0:
             pyautogui.scroll(SCROLL_AMOUNT)
-            action = "scroll para cima"
+            action = "punho scroll para cima"
         else:
             pyautogui.scroll(-SCROLL_AMOUNT)
-            action = "scroll para baixo"
+            action = "punho scroll para baixo"
     else:
         horizontal_amount = HORIZONTAL_SCROLL_AMOUNT if dx > 0 else -HORIZONTAL_SCROLL_AMOUNT
         if hasattr(pyautogui, "hscroll"):
@@ -282,8 +297,10 @@ def handle_scroll(state: CursorState, landmarks, now: float) -> str | None:
             pyautogui.keyDown("shift")
             pyautogui.scroll(horizontal_amount)
             pyautogui.keyUp("shift")
-        action = "scroll para direita" if dx > 0 else "scroll para esquerda"
+        action = "punho scroll para direita" if dx > 0 else "punho scroll para esquerda"
 
+    state.scroll_anchor_x = current_x
+    state.scroll_anchor_y = current_y
     state.last_scroll_at = now
     return action
 
@@ -329,6 +346,8 @@ def draw_status(frame, text: str, y: int, color=(40, 220, 120)) -> None:
 
 def main() -> None:
     pyautogui.FAILSAFE = True
+    pyautogui.PAUSE = 0
+    pyautogui.MINIMUM_DURATION = 0
     screen_width, screen_height = pyautogui.size()
     control_panel = ControlPanel()
     control_panel.start()
@@ -348,7 +367,7 @@ def main() -> None:
 
     with hands_module.Hands(
         max_num_hands=2,
-        model_complexity=1,
+        model_complexity=0,
         min_detection_confidence=0.65,
         min_tracking_confidence=0.65,
     ) as hands:
@@ -437,7 +456,7 @@ def main() -> None:
             draw_status(frame, f"Acao: {last_action}", 62)
             draw_status(frame, "P: pausar | Q: sair | canto da tela: emergencia", 94, (255, 255, 255))
             draw_status(frame, "Pinca indicador: arrastar | polegar: esquerdo | mindinho: direito", 126, (255, 255, 255))
-            draw_status(frame, "Indicador+medio apontam: scroll | 2 maos afastam/aproximam: zoom", 158, (255, 255, 255))
+            draw_status(frame, "Punho fechado + arrastar: scroll | 2 maos afastam/aproximam: zoom", 158, (255, 255, 255))
 
             cv2.imshow("Hand Camera Cursor", frame)
 

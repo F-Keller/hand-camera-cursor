@@ -20,9 +20,9 @@ Sim. A melhor maneira e usar visao computacional para detectar pontos da mao em 
 - Somente mindinho levantado: clique direito
 - Pinca com polegar + indicador: pega/arrasta
 - Abrir a pinca polegar + indicador: solta
-- Indicador + dedo medio apontando para cima: scroll para cima
-- Indicador + dedo medio apontando para baixo: scroll para baixo
-- Indicador + dedo medio apontando para os lados: scroll horizontal
+- Punho fechado + arrastar para cima: scroll para cima
+- Punho fechado + arrastar para baixo: scroll para baixo
+- Punho fechado + arrastar para os lados: scroll horizontal
 - Duas maos afastando: zoom in
 - Duas maos aproximando: zoom out
 - Mao fora da camera: pausa o controle
