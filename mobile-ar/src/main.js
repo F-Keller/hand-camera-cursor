@@ -1,10 +1,12 @@
 import * as THREE from "three";
+import { FilesetResolver, HandLandmarker } from "@mediapipe/tasks-vision";
 import "./styles.css";
 
 const app = document.querySelector("#app");
 app.innerHTML = `
   <video id="camera" autoplay playsinline muted></video>
   <canvas id="scene"></canvas>
+  <div class="pinch-dot" id="pinchDot"></div>
   <button class="object-close" id="closeObject">x</button>
   <div class="hud">
     <div class="panel">
@@ -12,6 +14,7 @@ app.innerHTML = `
         <span class="dot" id="dot"></span>
         <span class="status-text" id="status">Inicializando camera...</span>
       </div>
+      <div class="gesture-status" id="gestureStatus">Gestos: inicializando...</div>
       <div class="assets" id="assets"></div>
       <form class="url-form" id="urlForm">
         <input id="urlInput" type="url" placeholder="Colar link do YouTube, site ou arquivo" />
@@ -38,13 +41,26 @@ const urlForm = document.querySelector("#urlForm");
 const urlInput = document.querySelector("#urlInput");
 const placeButton = document.querySelector("#place");
 const closeButton = document.querySelector("#closeObject");
+const pinchDot = document.querySelector("#pinchDot");
+const gestureStatus = document.querySelector("#gestureStatus");
 
 const apiBase = `${location.protocol}//${location.host}`;
 const wsUrl = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`;
 
 let selectedAsset = null;
 let selectedObject = null;
+let handLandmarker = null;
+let lastHandVideoTime = -1;
 const objects = [];
+const gestureState = {
+  mode: "idle",
+  object: null,
+  dragOffset: new THREE.Vector3(),
+  scaleBaseDistance: 1,
+  scaleBase: 1,
+  touchStartDistance: 1,
+  touchStartScale: 1,
+};
 
 const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -57,10 +73,15 @@ const light = new THREE.HemisphereLight(0xffffff, 0x445566, 1.8);
 scene.add(light);
 
 const loader = new THREE.TextureLoader();
+const raycaster = new THREE.Raycaster();
 
 function setStatus(text, online = false) {
   statusEl.textContent = text;
   dotEl.classList.toggle("online", online);
+}
+
+function setGestureStatus(text) {
+  gestureStatus.textContent = `Gestos: ${text}`;
 }
 
 async function startCamera() {
@@ -72,6 +93,25 @@ async function startCamera() {
   setStatus("Camera ativa. Conectando ao PC...", false);
 }
 
+async function startHandTracking() {
+  const vision = await FilesetResolver.forVisionTasks(
+    "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.23/wasm",
+  );
+  handLandmarker = await HandLandmarker.createFromOptions(vision, {
+    baseOptions: {
+      modelAssetPath:
+        "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",
+      delegate: "GPU",
+    },
+    runningMode: "VIDEO",
+    numHands: 2,
+    minHandDetectionConfidence: 0.55,
+    minHandPresenceConfidence: 0.55,
+    minTrackingConfidence: 0.55,
+  });
+  setGestureStatus("pinça move, duas pinças dão zoom");
+}
+
 function resize() {
   renderer.setSize(innerWidth, innerHeight);
   camera.aspect = innerWidth / innerHeight;
@@ -81,6 +121,83 @@ function resize() {
 function assetLabel(asset) {
   const clean = asset.name.replace(/^[^-]+-/, "");
   return clean.length > 18 ? `${clean.slice(0, 16)}...` : clean;
+}
+
+function clamp(value, min, max) {
+  return Math.max(min, Math.min(max, value));
+}
+
+function landmarkToScreen(landmark) {
+  return {
+    x: (1 - landmark.x) * innerWidth,
+    y: landmark.y * innerHeight,
+  };
+}
+
+function distance2d(a, b) {
+  return Math.hypot(a.x - b.x, a.y - b.y);
+}
+
+function getPinch(hand) {
+  const thumb = hand[4];
+  const index = hand[8];
+  const thumbScreen = landmarkToScreen(thumb);
+  const indexScreen = landmarkToScreen(index);
+  const center = {
+    x: (thumbScreen.x + indexScreen.x) / 2,
+    y: (thumbScreen.y + indexScreen.y) / 2,
+  };
+  return {
+    active: Math.hypot(thumb.x - index.x, thumb.y - index.y) < 0.06,
+    center,
+    distance: distance2d(thumbScreen, indexScreen),
+  };
+}
+
+function screenToWorld(screenX, screenY, z = -2.2) {
+  const ndc = new THREE.Vector3((screenX / innerWidth) * 2 - 1, -(screenY / innerHeight) * 2 + 1, 0.5);
+  ndc.unproject(camera);
+  const direction = ndc.sub(camera.position).normalize();
+  const distance = (z - camera.position.z) / direction.z;
+  return camera.position.clone().add(direction.multiplyScalar(distance));
+}
+
+function projectToScreen(object) {
+  const projected = object.position.clone().project(camera);
+  return {
+    x: (projected.x * 0.5 + 0.5) * innerWidth,
+    y: (-projected.y * 0.5 + 0.5) * innerHeight,
+  };
+}
+
+function selectObjectNear(screenPoint) {
+  let best = null;
+  let bestDistance = 170;
+  for (const object of objects) {
+    const projected = projectToScreen(object);
+    const d = distance2d(projected, screenPoint);
+    if (d < bestDistance) {
+      bestDistance = d;
+      best = object;
+    }
+  }
+  if (best) selectedObject = best;
+  return best;
+}
+
+function setManipulationOpacity(object, active) {
+  if (!object?.material) return;
+  object.material.transparent = true;
+  object.material.opacity = active ? 0.68 : 1;
+}
+
+function endGesture() {
+  if (gestureState.object) {
+    setManipulationOpacity(gestureState.object, false);
+  }
+  gestureState.mode = "idle";
+  gestureState.object = null;
+  pinchDot.style.display = "none";
 }
 
 async function loadAssets() {
@@ -227,6 +344,116 @@ function updateCloseButton() {
   closeButton.style.top = `${y - 42}px`;
 }
 
+function updatePinchDot(pinch) {
+  if (!pinch?.active) {
+    pinchDot.style.display = "none";
+    return;
+  }
+  pinchDot.style.display = "block";
+  pinchDot.style.left = `${pinch.center.x}px`;
+  pinchDot.style.top = `${pinch.center.y}px`;
+}
+
+function handleSinglePinch(pinch) {
+  if (!pinch.active) {
+    if (gestureState.mode === "drag") endGesture();
+    setGestureStatus("pinça move, duas pinças dão zoom");
+    return;
+  }
+
+  updatePinchDot(pinch);
+
+  if (gestureState.mode !== "drag") {
+    const object = selectObjectNear(pinch.center) || selectedObject;
+    if (!object) {
+      setGestureStatus("pinça detectada, sem imagem próxima");
+      return;
+    }
+    selectedObject = object;
+    const worldPoint = screenToWorld(pinch.center.x, pinch.center.y, object.position.z);
+    gestureState.mode = "drag";
+    gestureState.object = object;
+    gestureState.dragOffset.copy(object.position).sub(worldPoint);
+    setManipulationOpacity(object, true);
+  }
+
+  const worldPoint = screenToWorld(
+    pinch.center.x,
+    pinch.center.y,
+    gestureState.object.position.z,
+  );
+  gestureState.object.position.copy(worldPoint.add(gestureState.dragOffset));
+  setGestureStatus("movendo imagem");
+}
+
+function handleTwoHandScale(first, second) {
+  if (!first.active || !second.active) {
+    if (gestureState.mode === "scale") endGesture();
+    return false;
+  }
+
+  const center = {
+    x: (first.center.x + second.center.x) / 2,
+    y: (first.center.y + second.center.y) / 2,
+  };
+  const currentDistance = Math.max(distance2d(first.center, second.center), 1);
+  pinchDot.style.display = "block";
+  pinchDot.style.left = `${center.x}px`;
+  pinchDot.style.top = `${center.y}px`;
+
+  if (gestureState.mode !== "scale") {
+    const object = selectObjectNear(center) || selectedObject;
+    if (!object) {
+      setGestureStatus("duas pinças detectadas, sem imagem próxima");
+      return true;
+    }
+    selectedObject = object;
+    gestureState.mode = "scale";
+    gestureState.object = object;
+    gestureState.scaleBaseDistance = currentDistance;
+    gestureState.scaleBase = object.scale.x;
+    setManipulationOpacity(object, true);
+  }
+
+  const scale = clamp(
+    gestureState.scaleBase * (currentDistance / gestureState.scaleBaseDistance),
+    0.35,
+    3.5,
+  );
+  gestureState.object.scale.setScalar(scale);
+  const worldPoint = screenToWorld(center.x, center.y, gestureState.object.position.z);
+  gestureState.object.position.lerp(worldPoint, 0.18);
+  setGestureStatus("redimensionando imagem");
+  return true;
+}
+
+function processGestures() {
+  if (!handLandmarker || video.readyState < 2) {
+    requestAnimationFrame(processGestures);
+    return;
+  }
+
+  if (video.currentTime !== lastHandVideoTime) {
+    lastHandVideoTime = video.currentTime;
+    const result = handLandmarker.detectForVideo(video, performance.now());
+    const hands = result.landmarks || [];
+    if (hands.length >= 2) {
+      const first = getPinch(hands[0]);
+      const second = getPinch(hands[1]);
+      if (!handleTwoHandScale(first, second)) {
+        handleSinglePinch(first.active ? first : second);
+      }
+    } else if (hands.length === 1) {
+      handleSinglePinch(getPinch(hands[0]));
+    } else {
+      endGesture();
+      setGestureStatus("mao nao detectada");
+    }
+  }
+
+  requestAnimationFrame(processGestures);
+}
+
 function animate() {
   requestAnimationFrame(animate);
   for (const object of objects) {
@@ -278,9 +505,80 @@ closeButton.onclick = () => {
   selectedObject = objects.at(-1) || null;
 };
 
+function touchPoint(touch) {
+  return { x: touch.clientX, y: touch.clientY };
+}
+
+function handleTouchStart(event) {
+  if (event.target.closest(".hud") || event.target.closest(".object-close")) return;
+  event.preventDefault();
+
+  if (event.touches.length === 1) {
+    const point = touchPoint(event.touches[0]);
+    const object = selectObjectNear(point) || selectedObject;
+    if (!object) return;
+    selectedObject = object;
+    const worldPoint = screenToWorld(point.x, point.y, object.position.z);
+    gestureState.mode = "touch-drag";
+    gestureState.object = object;
+    gestureState.dragOffset.copy(object.position).sub(worldPoint);
+    setManipulationOpacity(object, true);
+    setGestureStatus("toque movendo imagem");
+  } else if (event.touches.length >= 2) {
+    const first = touchPoint(event.touches[0]);
+    const second = touchPoint(event.touches[1]);
+    const center = { x: (first.x + second.x) / 2, y: (first.y + second.y) / 2 };
+    const object = selectObjectNear(center) || selectedObject;
+    if (!object) return;
+    selectedObject = object;
+    gestureState.mode = "touch-scale";
+    gestureState.object = object;
+    gestureState.touchStartDistance = distance2d(first, second);
+    gestureState.touchStartScale = object.scale.x;
+    setManipulationOpacity(object, true);
+    setGestureStatus("toque redimensionando imagem");
+  }
+}
+
+function handleTouchMove(event) {
+  if (!gestureState.object || !gestureState.mode.startsWith("touch")) return;
+  event.preventDefault();
+
+  if (gestureState.mode === "touch-drag" && event.touches.length === 1) {
+    const point = touchPoint(event.touches[0]);
+    const worldPoint = screenToWorld(point.x, point.y, gestureState.object.position.z);
+    gestureState.object.position.copy(worldPoint.add(gestureState.dragOffset));
+  }
+
+  if (gestureState.mode === "touch-scale" && event.touches.length >= 2) {
+    const first = touchPoint(event.touches[0]);
+    const second = touchPoint(event.touches[1]);
+    const scale = clamp(
+      gestureState.touchStartScale * (distance2d(first, second) / gestureState.touchStartDistance),
+      0.35,
+      3.5,
+    );
+    gestureState.object.scale.setScalar(scale);
+  }
+}
+
+function handleTouchEnd() {
+  if (gestureState.mode.startsWith("touch")) {
+    endGesture();
+    setGestureStatus("pinça move, duas pinças dão zoom");
+  }
+}
+
+canvas.addEventListener("touchstart", handleTouchStart, { passive: false });
+canvas.addEventListener("touchmove", handleTouchMove, { passive: false });
+canvas.addEventListener("touchend", handleTouchEnd);
+canvas.addEventListener("touchcancel", handleTouchEnd);
+
 addEventListener("resize", resize);
 resize();
 await startCamera();
+await startHandTracking();
 await loadAssets();
 connectWs();
+processGestures();
 animate();

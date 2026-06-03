@@ -28,7 +28,8 @@ canvas {
 }
 
 #scene {
-  pointer-events: none;
+  pointer-events: auto;
+  touch-action: none;
 }
 
 .hud {
@@ -76,6 +77,15 @@ canvas {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 13px;
+}
+
+.gesture-status {
+  margin-top: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: rgba(255, 255, 255, 0.74);
+  font-size: 12px;
 }
 
 .assets {
@@ -159,4 +169,19 @@ input[type="file"] {
   border: 1px solid rgba(255, 255, 255, 0.24);
   background: rgba(239, 68, 68, 0.86);
   color: white;
+}
+
+.pinch-dot {
+  position: fixed;
+  z-index: 5;
+  display: none;
+  width: 26px;
+  height: 26px;
+  margin-left: -13px;
+  margin-top: -13px;
+  border-radius: 999px;
+  border: 2px solid white;
+  background: rgba(30, 220, 255, 0.36);
+  box-shadow: 0 0 0 8px rgba(30, 220, 255, 0.18);
+  pointer-events: none;
 }
