@@ -39,6 +39,8 @@ O painel flutuante mostra a acao atual, progresso e dedos reconhecidos; a camera
 - Definir uma zona morta para evitar cliques acidentais
 - Ter uma tecla de emergencia para pausar o sistema
 - Comecar com uma unica mao antes de gestos mais avancados
+- Durante drag and drop, o cursor usa a palma, media movel e zona morta maior para evitar tremedeira
+- Para soltar o drag, a pinca precisa abrir por alguns frames seguidos
 
 ## Como rodar
 

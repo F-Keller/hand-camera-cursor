@@ -2,8 +2,10 @@ import math
 import threading
 import time
 from dataclasses import dataclass
+from dataclasses import field
 import tkinter as tk
 import ctypes
+from collections import deque
 
 import cv2
 import mediapipe as mp
@@ -15,8 +17,11 @@ CAMERA_INDEX = 0
 FRAME_WIDTH = 640
 FRAME_HEIGHT = 360
 
-CURSOR_SMOOTHING = 0.58
-DEAD_ZONE_PIXELS = 2
+CURSOR_SMOOTHING = 0.42
+DRAG_CURSOR_SMOOTHING = 0.24
+NORMAL_DEAD_ZONE_PIXELS = 12
+DRAG_DEAD_ZONE_PIXELS = 22
+POSITION_HISTORY_SIZE = 5
 ACTION_HOLD_SECONDS = 1.0
 ACTION_FLASH_SECONDS = 0.45
 CLICK_STABLE_RADIUS_PIXELS = 55
@@ -29,6 +34,7 @@ PINCH_MIN_CHANGE = 0.045
 PINCH_COOLDOWN_SECONDS = 0.35
 PINCH_CLOSE_DISTANCE = 0.035
 PINCH_RELEASE_DISTANCE = 0.080
+DRAG_RELEASE_FRAMES = 5
 RIGHT_CLICK_COOLDOWN_SECONDS = 0.8
 LEFT_CLICK_COOLDOWN_SECONDS = 0.8
 SCROLL_COOLDOWN_SECONDS = 0.05
@@ -210,6 +216,9 @@ class ControlPanel:
 class CursorState:
     x: float = 0.0
     y: float = 0.0
+    last_sent_x: int = 0
+    last_sent_y: int = 0
+    position_history: deque = field(default_factory=lambda: deque(maxlen=POSITION_HISTORY_SIZE))
     dwell_x: float = 0.0
     dwell_y: float = 0.0
     dwell_started_at: float = 0.0
@@ -217,6 +226,7 @@ class CursorState:
     last_pinch_distance: float | None = None
     last_zoom_at: float = 0.0
     drag_active: bool = False
+    drag_release_frames: int = 0
     last_right_click_at: float = 0.0
     last_left_click_at: float = 0.0
     scroll_anchor_x: float | None = None
@@ -304,6 +314,8 @@ def reset_gesture_state(state: CursorState) -> None:
     if state.drag_active:
         pyautogui.mouseUp()
         state.drag_active = False
+    state.drag_release_frames = 0
+    state.position_history.clear()
     state.dwell_started_at = 0
     state.last_pinch_distance = None
     state.scroll_anchor_x = None
@@ -364,22 +376,42 @@ def palm_center(landmarks) -> tuple[float, float]:
     return sum(point.x for point in points) / len(points), sum(point.y for point in points) / len(points)
 
 
-def cursor_anchor(landmarks) -> tuple[float, float]:
-    if closed_fist(landmarks):
+def cursor_anchor(landmarks, state: CursorState) -> tuple[float, float]:
+    thumb_tip = landmarks[4]
+    index_tip = landmarks[8]
+    pinch_distance = distance(thumb_tip, index_tip)
+    if state.drag_active or closed_fist(landmarks) or pinch_distance <= PINCH_RELEASE_DISTANCE:
         return palm_center(landmarks)
     return landmarks[8].x, landmarks[8].y
 
 
+def average_position(state: CursorState, target_x: int, target_y: int) -> tuple[float, float]:
+    state.position_history.append((target_x, target_y))
+    avg_x = sum(point[0] for point in state.position_history) / len(state.position_history)
+    avg_y = sum(point[1] for point in state.position_history) / len(state.position_history)
+    return avg_x, avg_y
+
+
 def move_cursor(state: CursorState, target_x: int, target_y: int) -> tuple[int, int]:
+    target_x, target_y = average_position(state, target_x, target_y)
+    smoothing = DRAG_CURSOR_SMOOTHING if state.drag_active else CURSOR_SMOOTHING
+    dead_zone = DRAG_DEAD_ZONE_PIXELS if state.drag_active else NORMAL_DEAD_ZONE_PIXELS
+
     if state.x == 0 and state.y == 0:
         state.x = target_x
         state.y = target_y
+        state.last_sent_x = int(target_x)
+        state.last_sent_y = int(target_y)
 
-    state.x += (target_x - state.x) * CURSOR_SMOOTHING
-    state.y += (target_y - state.y) * CURSOR_SMOOTHING
+    state.x += (target_x - state.x) * smoothing
+    state.y += (target_y - state.y) * smoothing
 
-    if math.hypot(target_x - state.x, target_y - state.y) > DEAD_ZONE_PIXELS:
+    next_x = int(state.x)
+    next_y = int(state.y)
+    if math.hypot(next_x - state.last_sent_x, next_y - state.last_sent_y) >= dead_zone:
         pyautogui.moveTo(int(state.x), int(state.y), duration=0)
+        state.last_sent_x = next_x
+        state.last_sent_y = next_y
 
     return int(state.x), int(state.y)
 
@@ -418,9 +450,15 @@ def handle_drag(state: CursorState, landmarks) -> str | None:
 
     if state.drag_active:
         if pinch_distance >= PINCH_RELEASE_DISTANCE:
-            pyautogui.mouseUp()
-            state.drag_active = False
-            return "soltou"
+            state.drag_release_frames += 1
+            if state.drag_release_frames >= DRAG_RELEASE_FRAMES:
+                pyautogui.mouseUp()
+                state.drag_active = False
+                state.drag_release_frames = 0
+                state.position_history.clear()
+                return "soltou"
+            return "soltando"
+        state.drag_release_frames = 0
         return "arrastando"
 
     return None
@@ -622,7 +660,7 @@ def main() -> None:
                 index_tip = landmarks[8]
                 states = finger_states(landmarks)
                 active_fingers = " ".join(name for name, active in states.items() if active) or "nenhum"
-                anchor_x, anchor_y = cursor_anchor(landmarks)
+                anchor_x, anchor_y = cursor_anchor(landmarks, state)
 
                 target_x, target_y = normalized_to_screen(
                     anchor_x,
@@ -665,6 +703,8 @@ def main() -> None:
                         elif pending_action == "arrastar":
                             pyautogui.mouseDown()
                             state.drag_active = True
+                            state.drag_release_frames = 0
+                            state.position_history.clear()
                             state.dwell_started_at = 0
                             drag_action = "pegando / arrastando"
                             flash_action(state, "OK arrastar", now)
@@ -749,7 +789,7 @@ def main() -> None:
 
             draw_status(frame, f"Status: {'pausado' if paused else 'ativo'}", 30)
             draw_status(frame, "P: pausar | Q: sair | canto da tela: emergencia", 62, (255, 255, 255))
-            draw_status(frame, "Painel flutuante mostra acao, progresso e dedos", 94, (255, 255, 255))
+            draw_status(frame, "Drag usa palma + estabilidade contra tremedeira", 94, (255, 255, 255))
 
             cv2.imshow("Hand Camera Cursor", frame)
 
