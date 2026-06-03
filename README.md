@@ -16,7 +16,7 @@ Sim. A melhor maneira e usar visao computacional para detectar pontos da mao em 
 ## Gestos
 
 - Movimento da mao: move o cursor
-- Somente polegar levantado: clique esquerdo
+- Indicador + dedo medio levantados em V: clique esquerdo
 - Somente mindinho levantado: clique direito
 - Pinca com polegar + indicador: pega/arrasta
 - Abrir a pinca polegar + indicador: solta
@@ -24,11 +24,11 @@ Sim. A melhor maneira e usar visao computacional para detectar pontos da mao em 
 - Punho fechado + passar da posicao inicial: confirma a direcao do scroll
 - Manter punho fechado: continua o scroll naquela direcao
 - Abrir a mao: para o scroll
-- Duas maos afastando: zoom in
-- Duas maos aproximando: zoom out
+- Pinca nas duas maos + afastar: zoom in
+- Pinca nas duas maos + aproximar: zoom out
 - Mao fora da camera: pausa o controle
 
-As acoes principais usam uma confirmacao visual de 3 segundos com um radar na janela da camera.
+As acoes principais usam uma confirmacao visual de 2 segundos com um radar sobre o cursor.
 
 ## Cuidados importantes
 

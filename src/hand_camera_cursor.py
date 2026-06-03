@@ -3,6 +3,7 @@ import threading
 import time
 from dataclasses import dataclass
 import tkinter as tk
+import ctypes
 
 import cv2
 import mediapipe as mp
@@ -16,7 +17,7 @@ FRAME_HEIGHT = 360
 
 CURSOR_SMOOTHING = 0.48
 DEAD_ZONE_PIXELS = 2
-ACTION_HOLD_SECONDS = 3.0
+ACTION_HOLD_SECONDS = 2.0
 DWELL_CLICK_SECONDS = 3.0
 DWELL_RADIUS_PIXELS = 24
 DWELL_COOLDOWN_SECONDS = 1.0
@@ -34,13 +35,16 @@ SCROLL_AMOUNT = 12
 HORIZONTAL_SCROLL_AMOUNT = 9
 FIST_SCROLL_RELEASE_SECONDS = 0.25
 TWO_HAND_ZOOM_MIN_CHANGE = 0.085
-TWO_HAND_ZOOM_ARM_SECONDS = 0.65
+TWO_HAND_ZOOM_MIN_CHANGE_PINCH = 0.050
+TWO_HAND_PINCH_DISTANCE = 0.065
 
 
 class ControlPanel:
     def __init__(self) -> None:
         self.paused = threading.Event()
         self.stopped = threading.Event()
+        self._lock = threading.Lock()
+        self._radar: tuple[int, int, str, float] | None = None
         self._thread = threading.Thread(target=self._run, daemon=True)
 
     def start(self) -> None:
@@ -60,6 +64,23 @@ class ControlPanel:
 
     def stop(self) -> None:
         self.stopped.set()
+
+    def set_radar(self, x: int, y: int, action: str, progress: float) -> None:
+        with self._lock:
+            self._radar = (x, y, action, max(0.0, min(progress, 1.0)))
+
+    def clear_radar(self) -> None:
+        with self._lock:
+            self._radar = None
+
+    def _get_radar(self) -> tuple[int, int, str, float] | None:
+        with self._lock:
+            return self._radar
+
+    def _make_click_through(self, window: tk.Toplevel) -> None:
+        hwnd = window.winfo_id()
+        style = ctypes.windll.user32.GetWindowLongW(hwnd, -20)
+        ctypes.windll.user32.SetWindowLongW(hwnd, -20, style | 0x80000 | 0x20)
 
     def _run(self) -> None:
         root = tk.Tk()
@@ -88,8 +109,55 @@ class ControlPanel:
         tk.Button(root, textvariable=button_var, command=self.toggle_pause, width=22, height=2).pack(pady=4)
         tk.Button(root, text="Fechar programa", command=close, width=22).pack(pady=(8, 0))
 
+        overlay = tk.Toplevel(root)
+        overlay.overrideredirect(True)
+        overlay.attributes("-topmost", True)
+        overlay.attributes("-transparentcolor", "black")
+        overlay.geometry(f"{root.winfo_screenwidth()}x{root.winfo_screenheight()}+0+0")
+        canvas = tk.Canvas(overlay, bg="black", highlightthickness=0)
+        canvas.pack(fill="both", expand=True)
+        overlay.update_idletasks()
+        self._make_click_through(overlay)
+
+        def refresh_radar() -> None:
+            canvas.delete("all")
+            radar = self._get_radar()
+            if radar:
+                x, y, action, progress = radar
+                radius = 30
+                canvas.create_oval(
+                    x - radius,
+                    y - radius,
+                    x + radius,
+                    y + radius,
+                    outline="white",
+                    width=2,
+                )
+                canvas.create_arc(
+                    x - radius,
+                    y - radius,
+                    x + radius,
+                    y + radius,
+                    start=90,
+                    extent=-360 * progress,
+                    outline="#1edcff",
+                    width=5,
+                    style="arc",
+                )
+                canvas.create_oval(x - 5, y - 5, x + 5, y + 5, fill="#1edcff", outline="")
+                canvas.create_text(
+                    x,
+                    y - 46,
+                    text=action,
+                    fill="#1edcff",
+                    font=("Segoe UI", 10, "bold"),
+                )
+            if not self.stopped.is_set():
+                root.after(33, refresh_radar)
+
         root.protocol("WM_DELETE_WINDOW", close)
         refresh_labels()
+        refresh_radar()
         root.mainloop()
 
 
@@ -112,6 +180,7 @@ class CursorState:
     last_scroll_at: float = 0.0
     last_two_hand_distance: float | None = None
     two_hand_started_at: float = 0.0
+    zoom_active: bool = False
     pending_action: str | None = None
     pending_started_at: float = 0.0
     pending_frame_point: tuple[int, int] | None = None
@@ -148,9 +217,9 @@ def closed_fist(landmarks) -> bool:
     return not states["thumb"] and not states["index"] and not states["middle"] and not states["ring"] and not states["pinky"]
 
 
-def thumb_only(landmarks) -> bool:
+def index_middle_only(landmarks) -> bool:
     states = finger_states(landmarks)
-    return states["thumb"] and not states["index"] and not states["middle"] and not states["ring"] and not states["pinky"]
+    return states["index"] and states["middle"] and not states["thumb"] and not states["ring"] and not states["pinky"]
 
 
 def pinky_only(landmarks) -> bool:
@@ -169,6 +238,7 @@ def reset_gesture_state(state: CursorState) -> None:
     state.scroll_active_direction = None
     state.last_two_hand_distance = None
     state.two_hand_started_at = 0.0
+    state.zoom_active = False
     state.pending_action = None
     state.pending_started_at = 0.0
     state.pending_frame_point = None
@@ -266,7 +336,7 @@ def handle_drag(state: CursorState, landmarks) -> str | None:
 
 
 def handle_left_click(state: CursorState, landmarks, now: float) -> str | None:
-    if not thumb_only(landmarks):
+    if not index_middle_only(landmarks):
         return None
 
     if now - state.last_left_click_at < LEFT_CLICK_COOLDOWN_SECONDS:
@@ -336,39 +406,51 @@ def perform_scroll_direction(direction: str, now: float, state: CursorState) -> 
     return f"punho {direction}"
 
 
+def pinch_center(landmarks) -> tuple[float, float] | None:
+    thumb_tip = landmarks[4]
+    index_tip = landmarks[8]
+    if distance(thumb_tip, index_tip) > TWO_HAND_PINCH_DISTANCE:
+        return None
+    return (thumb_tip.x + index_tip.x) / 2, (thumb_tip.y + index_tip.y) / 2
+
+
 def handle_two_hand_zoom(state: CursorState, multi_hand_landmarks, now: float) -> str | None:
     if len(multi_hand_landmarks) < 2:
         state.last_two_hand_distance = None
-        state.two_hand_started_at = 0.0
+        state.zoom_active = False
         return None
 
-    first_index = multi_hand_landmarks[0].landmark[8]
-    second_index = multi_hand_landmarks[1].landmark[8]
-    two_hand_distance = distance(first_index, second_index)
+    first_center = pinch_center(multi_hand_landmarks[0].landmark)
+    second_center = pinch_center(multi_hand_landmarks[1].landmark)
+    if first_center is None or second_center is None:
+        state.last_two_hand_distance = None
+        state.zoom_active = False
+        return None
 
-    if state.two_hand_started_at == 0:
-        state.two_hand_started_at = now
-        state.last_two_hand_distance = two_hand_distance
-        return "duas maos detectadas"
+    two_hand_distance = math.hypot(first_center[0] - second_center[0], first_center[1] - second_center[1])
 
-    if now - state.two_hand_started_at < TWO_HAND_ZOOM_ARM_SECONDS:
+    if not state.zoom_active:
         state.last_two_hand_distance = two_hand_distance
-        return "zoom duas maos armado"
+        return "pinça dupla zoom"
+
+    if state.last_two_hand_distance is None:
+        state.last_two_hand_distance = two_hand_distance
+        return "zoom pinça ativa"
 
     delta = two_hand_distance - state.last_two_hand_distance
     state.last_two_hand_distance = two_hand_distance
 
-    if abs(delta) < TWO_HAND_ZOOM_MIN_CHANGE or now - state.last_zoom_at < PINCH_COOLDOWN_SECONDS:
-        return "duas maos: zoom"
+    if abs(delta) < TWO_HAND_ZOOM_MIN_CHANGE_PINCH or now - state.last_zoom_at < PINCH_COOLDOWN_SECONDS:
+        return "zoom pinça ativa"
 
     if delta > 0:
         pyautogui.hotkey("ctrl", "+")
         state.last_zoom_at = now
-        return "zoom in duas maos"
+        return "zoom in pinça dupla"
 
     pyautogui.hotkey("ctrl", "-")
     state.last_zoom_at = now
-    return "zoom out duas maos"
+    return "zoom out pinça dupla"
 
 
 def draw_status(frame, text: str, y: int, color=(40, 220, 120)) -> None:
@@ -492,7 +574,7 @@ def main() -> None:
                     if scroll_direction and scroll_direction != "modo scroll punho" and not state.scroll_active_direction:
                         pending_action = scroll_direction
 
-                    if pending_action and confirm_action(state, pending_action, now, cursor_frame_point):
+                    if pending_action and confirm_action(state, pending_action, now, (cursor_x, cursor_y)):
                         if pending_action == "clique esquerdo":
                             pyautogui.click()
                             state.last_left_click_at = now
@@ -530,7 +612,14 @@ def main() -> None:
                     state.scroll_anchor_x = None
                     state.scroll_anchor_y = None
                     state.scroll_active_direction = None
-                    clear_pending_action(state)
+                    if two_hand_action == "pinça dupla zoom":
+                        if confirm_action(state, two_hand_action, now, (cursor_x, cursor_y)):
+                            state.zoom_active = True
+                            state.last_two_hand_distance = None
+                            two_hand_action = "zoom pinça ativo"
+                            clear_pending_action(state)
+                    elif two_hand_action is None:
+                        clear_pending_action(state)
 
                 if state.pending_action:
                     last_action = f"confirmando {state.pending_action}"
@@ -549,6 +638,12 @@ def main() -> None:
                 else:
                     last_action = "seguindo a mao"
 
+                if state.pending_action:
+                    progress = (now - state.pending_started_at) / ACTION_HOLD_SECONDS
+                    control_panel.set_radar(cursor_x, cursor_y, state.pending_action, progress)
+                else:
+                    control_panel.clear_radar()
+
                 for visible_hand in multi_hand_landmarks:
                     drawing_module.draw_landmarks(
                         frame,
@@ -557,15 +652,15 @@ def main() -> None:
                     )
             else:
                 reset_gesture_state(state)
+                control_panel.clear_radar()
                 if not paused:
                     last_action = "mao nao detectada"
 
             draw_status(frame, f"Status: {'pausado' if paused else 'ativo'}", 30)
             draw_status(frame, f"Acao: {last_action}", 62)
             draw_status(frame, "P: pausar | Q: sair | canto da tela: emergencia", 94, (255, 255, 255))
-            draw_status(frame, "Pinca indicador: arrastar | polegar: esquerdo | mindinho: direito", 126, (255, 255, 255))
-            draw_status(frame, "Punho fechado + arrastar: scroll | 2 maos afastam/aproximam: zoom", 158, (255, 255, 255))
-            draw_radar(frame, state, now)
+            draw_status(frame, "Pinca indicador: arrastar | V: esquerdo | mindinho: direito", 126, (255, 255, 255))
+            draw_status(frame, "Punho fechado: scroll | pinca dupla: zoom", 158, (255, 255, 255))
 
             cv2.imshow("Hand Camera Cursor", frame)
 
