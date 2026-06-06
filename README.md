@@ -94,6 +94,8 @@ Gestos no mobile AR:
 - Dois dedos na tela sobre a imagem: redimensiona como fallback
 - Durante manipulacao, a imagem fica um pouco transparente para facilitar ver a mao na camera
 - O ponto branco/azul na tela mostra a mao rastreada; azul indica pinca ativa
+- A mao detectada pela camera traseira e recortada e desenhada por cima das imagens para simular oclusao
+- O app considera a imagem selecionada como alvo da pinca mesmo quando a deteccao estiver um pouco deslocada
 - Se os gestos nao iniciarem automaticamente no celular, toque no botao `Gestos`
 - Toque em `360` para ativar a ancoragem espacial por orientacao do celular
 - Com `360` ativo, a imagem fica presa a uma direcao do ambiente: ao girar o celular ela sai da tela e volta quando voce olha para o mesmo ponto

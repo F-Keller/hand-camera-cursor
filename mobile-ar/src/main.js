@@ -6,6 +6,7 @@ const app = document.querySelector("#app");
 app.innerHTML = `
   <video id="camera" autoplay playsinline muted></video>
   <canvas id="scene"></canvas>
+  <canvas id="handLayer"></canvas>
   <div class="pinch-dot" id="pinchDot"></div>
   <button class="object-close" id="closeObject">x</button>
   <div class="hud">
@@ -35,6 +36,8 @@ app.innerHTML = `
 
 const video = document.querySelector("#camera");
 const canvas = document.querySelector("#scene");
+const handCanvas = document.querySelector("#handLayer");
+const handCtx = handCanvas.getContext("2d");
 const statusEl = document.querySelector("#status");
 const dotEl = document.querySelector("#dot");
 const assetsEl = document.querySelector("#assets");
@@ -102,7 +105,11 @@ function setGestureStatus(text) {
 
 async function startCamera() {
   const stream = await navigator.mediaDevices.getUserMedia({
-    video: { facingMode: "environment" },
+    video: {
+      facingMode: { ideal: "environment" },
+      width: { ideal: 1280 },
+      height: { ideal: 720 },
+    },
     audio: false,
   });
   video.srcObject = stream;
@@ -158,6 +165,12 @@ async function enableCameraGestures() {
 function resize() {
   renderer.setSize(innerWidth, innerHeight);
   renderer.setClearColor(0x000000, 0);
+  const pixelRatio = Math.min(devicePixelRatio, 2);
+  handCanvas.width = Math.round(innerWidth * pixelRatio);
+  handCanvas.height = Math.round(innerHeight * pixelRatio);
+  handCanvas.style.width = `${innerWidth}px`;
+  handCanvas.style.height = `${innerHeight}px`;
+  handCtx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
 }
@@ -172,14 +185,110 @@ function clamp(value, min, max) {
 }
 
 function landmarkToScreen(landmark) {
+  const videoWidth = video.videoWidth || innerWidth;
+  const videoHeight = video.videoHeight || innerHeight;
+  const scale = Math.max(innerWidth / videoWidth, innerHeight / videoHeight);
+  const renderedWidth = videoWidth * scale;
+  const renderedHeight = videoHeight * scale;
+  const offsetX = (innerWidth - renderedWidth) / 2;
+  const offsetY = (innerHeight - renderedHeight) / 2;
   return {
-    x: landmark.x * innerWidth,
-    y: landmark.y * innerHeight,
+    x: offsetX + landmark.x * renderedWidth,
+    y: offsetY + landmark.y * renderedHeight,
   };
 }
 
 function distance2d(a, b) {
   return Math.hypot(a.x - b.x, a.y - b.y);
+}
+
+function cross(origin, a, b) {
+  return (a.x - origin.x) * (b.y - origin.y) - (a.y - origin.y) * (b.x - origin.x);
+}
+
+function convexHull(points) {
+  const sorted = [...points].sort((a, b) => (a.x === b.x ? a.y - b.y : a.x - b.x));
+  if (sorted.length <= 3) return sorted;
+
+  const lower = [];
+  for (const point of sorted) {
+    while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], point) <= 0) {
+      lower.pop();
+    }
+    lower.push(point);
+  }
+
+  const upper = [];
+  for (let index = sorted.length - 1; index >= 0; index -= 1) {
+    const point = sorted[index];
+    while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], point) <= 0) {
+      upper.pop();
+    }
+    upper.push(point);
+  }
+
+  upper.pop();
+  lower.pop();
+  return lower.concat(upper);
+}
+
+function expandedPoints(points, amount = 24) {
+  const center = points.reduce((acc, point) => ({ x: acc.x + point.x, y: acc.y + point.y }), { x: 0, y: 0 });
+  center.x /= points.length;
+  center.y /= points.length;
+  return points.map((point) => {
+    const dx = point.x - center.x;
+    const dy = point.y - center.y;
+    const length = Math.hypot(dx, dy) || 1;
+    return {
+      x: point.x + (dx / length) * amount,
+      y: point.y + (dy / length) * amount,
+    };
+  });
+}
+
+function drawVideoCover(ctx) {
+  const videoWidth = video.videoWidth || innerWidth;
+  const videoHeight = video.videoHeight || innerHeight;
+  const scale = Math.max(innerWidth / videoWidth, innerHeight / videoHeight);
+  const renderedWidth = videoWidth * scale;
+  const renderedHeight = videoHeight * scale;
+  const offsetX = (innerWidth - renderedWidth) / 2;
+  const offsetY = (innerHeight - renderedHeight) / 2;
+  ctx.drawImage(video, offsetX, offsetY, renderedWidth, renderedHeight);
+}
+
+function drawHandOcclusion(hands) {
+  handCtx.clearRect(0, 0, innerWidth, innerHeight);
+  if (!hands.length || video.readyState < 2) return;
+
+  for (const hand of hands) {
+    const points = hand.map(landmarkToScreen);
+    const hull = expandedPoints(convexHull(points), 28);
+    if (hull.length < 3) continue;
+
+    handCtx.save();
+    handCtx.beginPath();
+    handCtx.moveTo(hull[0].x, hull[0].y);
+    for (const point of hull.slice(1)) {
+      handCtx.lineTo(point.x, point.y);
+    }
+    handCtx.closePath();
+    handCtx.clip();
+    drawVideoCover(handCtx);
+    handCtx.restore();
+
+    handCtx.save();
+    handCtx.strokeStyle = "rgba(30, 220, 255, 0.75)";
+    handCtx.lineWidth = 2;
+    handCtx.fillStyle = "rgba(255, 255, 255, 0.85)";
+    for (const point of points) {
+      handCtx.beginPath();
+      handCtx.arc(point.x, point.y, 2.5, 0, Math.PI * 2);
+      handCtx.fill();
+    }
+    handCtx.restore();
+  }
 }
 
 function setCameraQuaternionFromOrientation(alpha, beta, gamma, orient) {
@@ -525,7 +634,7 @@ function handleSinglePinch(pinch) {
   }
 
   if (gestureState.mode !== "drag") {
-    const object = selectObjectNear(pinch.center) || selectedObject;
+    const object = selectObjectNear(pinch.center) || selectedObject || objects.at(-1);
     if (!object) {
       setGestureStatus("pinça detectada, sem imagem próxima");
       return;
@@ -561,7 +670,7 @@ function handleTwoHandScale(first, second) {
   updatePinchDot({ active: true, center });
 
   if (gestureState.mode !== "scale") {
-    const object = selectObjectNear(center) || selectedObject;
+    const object = selectObjectNear(center) || selectedObject || objects.at(-1);
     if (!object) {
       setGestureStatus("duas pinças detectadas, sem imagem próxima");
       return true;
@@ -596,6 +705,7 @@ function processGestures() {
     lastHandVideoTime = video.currentTime;
     const result = handLandmarker.detectForVideo(video, performance.now());
     const hands = result.landmarks || [];
+    drawHandOcclusion(hands);
     if (hands.length >= 2) {
       const first = getPinch(hands[0]);
       const second = getPinch(hands[1]);
@@ -606,6 +716,7 @@ function processGestures() {
       handleSinglePinch(getPinch(hands[0]));
     } else {
       endGesture();
+      handCtx.clearRect(0, 0, innerWidth, innerHeight);
       setGestureStatus("aproxime a mao da camera");
     }
   }

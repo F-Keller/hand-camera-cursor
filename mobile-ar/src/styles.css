@@ -24,11 +24,18 @@ canvas {
 
 #camera {
   object-fit: cover;
+  z-index: 0;
 }
 
 #scene {
   pointer-events: auto;
   touch-action: none;
+  z-index: 1;
+}
+
+#handLayer {
+  pointer-events: none;
+  z-index: 2;
 }
 
 .hud {
