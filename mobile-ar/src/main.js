@@ -118,13 +118,11 @@ async function startCamera() {
 
 async function startHandTracking() {
   if (handLandmarker) return;
-  const vision = await FilesetResolver.forVisionTasks(
-    "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.23/wasm",
-  );
+  setGestureStatus("carregando modelo local de maos...");
+  const vision = await FilesetResolver.forVisionTasks("/mediapipe/wasm");
   const options = {
     baseOptions: {
-      modelAssetPath:
-        "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",
+      modelAssetPath: "/mediapipe/hand_landmarker.task",
       delegate: "GPU",
     },
     runningMode: "VIDEO",
@@ -137,7 +135,9 @@ async function startHandTracking() {
   try {
     handLandmarker = await HandLandmarker.createFromOptions(vision, options);
     setGestureStatus("camera ativa: pinça move, duas pinças dão zoom");
-  } catch {
+  } catch (gpuError) {
+    console.warn("Hand tracking GPU failed, retrying CPU", gpuError);
+    setGestureStatus("GPU falhou, tentando CPU...");
     handLandmarker = await HandLandmarker.createFromOptions(vision, {
       ...options,
       baseOptions: { ...options.baseOptions, delegate: "CPU" },
@@ -156,9 +156,10 @@ async function enableCameraGestures() {
       gestureLoopStarted = true;
       processGestures();
     }
-  } catch {
+  } catch (error) {
+    console.error("Camera gestures failed", error);
     setStatus("Gestos indisponiveis. Use toque na tela.", false);
-    setGestureStatus("indisponiveis, use toque na tela");
+    setGestureStatus(`erro: ${String(error?.message || error).slice(0, 90)}`);
   }
 }
 
