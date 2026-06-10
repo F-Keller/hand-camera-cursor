@@ -8,6 +8,12 @@ build/
 *.log
 node_modules/
 mobile-ar/dist/
+android-webview/.gradle/
+android-webview/app/build/
+android-webview/app/src/main/assets/web/
+android-webview/cardboard-sdk/**/.cxx/
+android-webview/cardboard-sdk/**/build/
+work/
 desktop-agent/.env
 shared-library/*
 !shared-library/.gitkeep

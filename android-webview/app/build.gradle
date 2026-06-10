@@ -1,0 +1,32 @@
+plugins {
+    id "com.android.application"
+}
+
+android {
+    namespace "com.handcamera.ar"
+    compileSdk 36
+
+    defaultConfig {
+        applicationId "com.handcamera.ar"
+        minSdk 26
+        targetSdk 36
+        versionCode 1
+        versionName "0.1.0"
+        ndkVersion "28.2.13676358"
+        ndk {
+            abiFilters "armeabi-v7a", "arm64-v8a"
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation "androidx.core:core:1.13.1"
+    implementation "androidx.webkit:webkit:1.8.0"
+    implementation "com.google.mediapipe:tasks-vision:0.10.26"
+    implementation project(":cardboard-sdk")
+}

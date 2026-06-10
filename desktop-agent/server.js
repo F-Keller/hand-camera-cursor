@@ -13,6 +13,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, "..");
 const mobileDir = path.join(rootDir, "mobile-ar", "dist");
 const libraryDir = path.join(rootDir, "shared-library");
+const apkPath = path.join(rootDir, "work", "hand-camera-ar-debug.apk");
 const host = process.env.HOST || "0.0.0.0";
 const port = Number(process.env.PORT || 8787);
 
@@ -86,6 +87,13 @@ app.get("/api/assets/:name", async (request, reply) => {
   const fileName = path.basename(request.params.name);
   const filePath = path.join(libraryDir, fileName);
   return reply.type(mime.lookup(fileName) || "application/octet-stream").send(await fs.readFile(filePath));
+});
+
+app.get("/hand-camera-ar-debug.apk", async (_request, reply) => {
+  return reply
+    .header("Content-Disposition", "attachment; filename=\"hand-camera-ar-debug.apk\"")
+    .type("application/vnd.android.package-archive")
+    .send(await fs.readFile(apkPath));
 });
 
 app.register(async (server) => {
