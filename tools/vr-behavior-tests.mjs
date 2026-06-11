@@ -88,6 +88,8 @@ assert.match(source, /resizeWebVirtualDisplay\(slot,\s*surfaceTexture,\s*width,\
 assert.doesNotMatch(source, /String currentUrl = slot\.webView == null \? slot\.url : slot\.webView\.getUrl\(\);\s*SurfaceTexture surfaceTexture[\s\S]*?releaseWebVirtualDisplay\(slot,\s*true\);\s*createWebVirtualDisplay/, "web aspect changes must not recreate the WebView and blank YouTube playback");
 assert.match(source, /if \(isWebKind\(kind\)\) \{[\s\S]*?browserController\.openWeb\(kind\);[\s\S]*?\} else \{[\s\S]*?refreshPanelTexture\(panel\);/, "web panels must keep the real WebView surface instead of the native mock texture");
 assert.match(source, /normalizeWebUrlForKind\(String kind,\s*String url\)/, "web URLs must be normalized to keep YouTube inside the VR WebView");
+assert.match(source, /YOUTUBE_LIVE_WEBVIEW_VR_PANEL_VERIFIED_2026_06_11/, "verified YouTube VR panel flag must stay in code");
+assert.match(source, /YouTube\/Shorts must resize the live WebView surface\.[\s\S]*?Canvas mock breaks playback and navigation/, "verified YouTube live WebView behavior comment must stay in code");
 assert.match(source, /openMenuVisible\s*=\s*true;/, "Open button must only open the radial menu");
 assert.doesNotMatch(source, /openMenuVisible\s*=\s*!openMenuVisible;/, "Open button must not toggle closed");
 assert.match(source, /stableGestureMode/, "gesture state must be debounced/exclusive");

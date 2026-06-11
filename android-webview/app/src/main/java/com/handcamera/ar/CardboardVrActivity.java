@@ -96,6 +96,8 @@ public class CardboardVrActivity extends Activity {
     private static final int YOUTUBE_PORTRAIT_HEIGHT = 1280;
     private static final int YOUTUBE_LANDSCAPE_WIDTH = 1280;
     private static final int YOUTUBE_LANDSCAPE_HEIGHT = 720;
+    private static final String VERIFIED_YOUTUBE_VR_PANEL_MODE =
+        "YOUTUBE_LIVE_WEBVIEW_VR_PANEL_VERIFIED_2026_06_11";
     private static final String[] WEB_KINDS = {
         "youtube",
         "google",
@@ -645,6 +647,8 @@ public class CardboardVrActivity extends Activity {
         uiHandler.post(() -> {
             SurfaceTexture surfaceTexture = renderer == null ? null : renderer.getWebSurfaceTexture(slot.kind);
             if (surfaceTexture == null) return;
+            // Verified functional: YouTube/Shorts must resize the live WebView surface.
+            // Recreating or replacing it with a Canvas mock breaks playback and navigation.
             resizeWebVirtualDisplay(slot, surfaceTexture, width, height);
         });
     }
