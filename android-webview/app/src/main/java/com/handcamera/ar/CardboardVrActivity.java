@@ -2141,6 +2141,10 @@ public class CardboardVrActivity extends Activity {
         private boolean anchorReady;
         private long loadingStartedAt;
         private long firstCameraFrameAt;
+        private final float[] currentForward = new float[] {0f, 0f, -1f};
+        private final float[] currentRight = new float[] {1f, 0f, 0f};
+        private final float[] currentUp = new float[] {0f, 1f, 0f};
+        private final float[] openAnchorDir = new float[] {0f, 0f, -1f};
         private float openAnchorYaw;
         private float openAnchorPitch;
         private float currentYaw;
@@ -2532,12 +2536,22 @@ public class CardboardVrActivity extends Activity {
             cardboardApi.getPose(posePosition, poseOrientation);
             float[] matrix = MathUtils.getMatrixFromPose(posePosition, poseOrientation);
             System.arraycopy(matrix, 0, headPose, 0, 16);
-            float forwardX = -headPose[8];
-            float forwardY = -headPose[9];
-            float forwardZ = -headPose[10];
-            currentYaw = (float) Math.atan2(forwardX, -forwardZ);
-            currentPitch = (float) Math.asin(clamp(forwardY, -1f, 1f));
+            currentRight[0] = headPose[0];
+            currentRight[1] = headPose[1];
+            currentRight[2] = headPose[2];
+            normalizeVector(currentRight, 1f, 0f, 0f);
+            currentUp[0] = headPose[4];
+            currentUp[1] = headPose[5];
+            currentUp[2] = headPose[6];
+            normalizeVector(currentUp, 0f, 1f, 0f);
+            currentForward[0] = -headPose[8];
+            currentForward[1] = -headPose[9];
+            currentForward[2] = -headPose[10];
+            normalizeVector(currentForward, 0f, 0f, -1f);
+            currentYaw = (float) Math.atan2(currentForward[0], -currentForward[2]);
+            currentPitch = (float) Math.asin(clamp(currentForward[1], -1f, 1f));
             if (!anchorReady) {
+                copyVector(openAnchorDir, currentForward);
                 openAnchorYaw = currentYaw;
                 openAnchorPitch = currentPitch;
                 anchorReady = true;
@@ -2724,7 +2738,7 @@ public class CardboardVrActivity extends Activity {
             openPanelVisible = false;
             menuHitCount = 0;
             if (!anchorReady) return;
-            float[] center = projectAnchor(openAnchorYaw, openAnchorPitch);
+            float[] center = projectAnchor(openAnchorDir);
             if (center == null) {
                 return;
             }
@@ -2766,7 +2780,7 @@ public class CardboardVrActivity extends Activity {
                 if (panel.mediaRevision != mediaRevision && ("gallery".equals(panel.kind) || "music".equals(panel.kind))) {
                     refreshPanelTexture(panel);
                 }
-                float[] center = projectAnchor(panel.yaw, panel.pitch);
+                float[] center = projectAnchor(panel.anchorDir);
                 if (center == null) continue;
                 panel.visible = true;
                 panel.centerX = center[0];
@@ -3355,8 +3369,11 @@ public class CardboardVrActivity extends Activity {
             VrPanel panel = new VrPanel();
             panel.kind = kind;
             panel.textureId = panelTextureForKind(kind);
-            panel.yaw = currentYaw - (panelCount % 3 - 1) * 0.34f * COMFORT_HALF_FOV_X;
-            panel.pitch = currentPitch - (-0.04f - (panelCount / 3) * 0.10f) * COMFORT_HALF_FOV_Y;
+            float initialX = (panelCount % 3 - 1) * 0.34f;
+            float initialY = 0.04f + (panelCount / 3) * 0.10f;
+            setAnchorFromScreen(panel.anchorDir, initialX, initialY);
+            panel.yaw = currentYaw - initialX * COMFORT_HALF_FOV_X;
+            panel.pitch = currentPitch + initialY * COMFORT_HALF_FOV_Y;
             panel.halfWidth = 0.50f;
             panel.halfHeight = 0.32f;
             panel.scale = 1f;
@@ -3378,8 +3395,17 @@ public class CardboardVrActivity extends Activity {
             if (panelCount >= panels.length || itemIndex < 0 || itemIndex >= nativeGalleryItems.length) return;
             VrPanel panel = new VrPanel();
             panel.kind = "photo";
-            panel.yaw = sourcePanel == null ? currentYaw : sourcePanel.yaw - 0.42f * COMFORT_HALF_FOV_X;
-            panel.pitch = sourcePanel == null ? currentPitch : sourcePanel.pitch;
+            if (sourcePanel == null || !sourcePanel.visible) {
+                setAnchorFromScreen(panel.anchorDir, 0f, 0f);
+                panel.yaw = currentYaw;
+                panel.pitch = currentPitch;
+            } else {
+                float photoX = clamp(sourcePanel.centerX - 0.42f, -0.92f, 0.92f);
+                float photoY = clamp(sourcePanel.centerY, -0.86f, 0.86f);
+                setAnchorFromScreen(panel.anchorDir, photoX, photoY);
+                panel.yaw = currentYaw - photoX * COMFORT_HALF_FOV_X;
+                panel.pitch = currentPitch + photoY * COMFORT_HALF_FOV_Y;
+            }
             panel.halfWidth = 0.48f;
             panel.halfHeight = 0.30f;
             panel.scale = 1f;
@@ -3494,14 +3520,14 @@ public class CardboardVrActivity extends Activity {
             return panel.halfHeight * panelDisplayScale(panel);
         }
 
-        private float[] projectAnchor(float yaw, float pitch) {
-            float deltaYaw = wrapRadians(currentYaw - yaw);
-            float deltaPitch = pitch - currentPitch;
-            if (Math.abs(deltaYaw) > VISIBLE_HALF_YAW || Math.abs(deltaPitch) > VISIBLE_HALF_PITCH) {
+        private float[] projectAnchor(float[] anchorDir) {
+            if (anchorDir == null) return null;
+            float forwardDepth = dot(anchorDir, currentForward);
+            if (forwardDepth <= 0.05f) {
                 return null;
             }
-            float centerX = deltaYaw / COMFORT_HALF_FOV_X;
-            float centerY = deltaPitch / COMFORT_HALF_FOV_Y;
+            float centerX = dot(anchorDir, currentRight) / forwardDepth;
+            float centerY = dot(anchorDir, currentUp) / forwardDepth;
             if (Math.abs(centerX) > MAX_VISIBLE_CLIP || Math.abs(centerY) > MAX_VISIBLE_CLIP) {
                 return null;
             }
@@ -3537,9 +3563,42 @@ public class CardboardVrActivity extends Activity {
             } else {
                 float targetCenterX = clamp(pinchStartPanelCenterX + (cursorX - pinchStartCursorX), -0.92f, 0.92f);
                 float targetCenterY = clamp(pinchStartPanelCenterY + (cursorY - pinchStartCursorY), -0.86f, 0.86f);
+                setAnchorFromScreen(panel.anchorDir, targetCenterX, targetCenterY);
                 panel.yaw = currentYaw - targetCenterX * COMFORT_HALF_FOV_X;
                 panel.pitch = currentPitch + targetCenterY * COMFORT_HALF_FOV_Y;
             }
+        }
+
+        private void setAnchorFromScreen(float[] anchorDir, float screenX, float screenY) {
+            if (anchorDir == null || anchorDir.length < 3) return;
+            anchorDir[0] = currentForward[0] + currentRight[0] * screenX + currentUp[0] * screenY;
+            anchorDir[1] = currentForward[1] + currentRight[1] * screenX + currentUp[1] * screenY;
+            anchorDir[2] = currentForward[2] + currentRight[2] * screenX + currentUp[2] * screenY;
+            normalizeVector(anchorDir, currentForward[0], currentForward[1], currentForward[2]);
+        }
+
+        private static float dot(float[] a, float[] b) {
+            return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        }
+
+        private static void copyVector(float[] target, float[] source) {
+            if (target == null || source == null || target.length < 3 || source.length < 3) return;
+            target[0] = source[0];
+            target[1] = source[1];
+            target[2] = source[2];
+        }
+
+        private static void normalizeVector(float[] vector, float fallbackX, float fallbackY, float fallbackZ) {
+            float length = (float) Math.sqrt(vector[0] * vector[0] + vector[1] * vector[1] + vector[2] * vector[2]);
+            if (length < 0.0001f) {
+                vector[0] = fallbackX;
+                vector[1] = fallbackY;
+                vector[2] = fallbackZ;
+                return;
+            }
+            vector[0] /= length;
+            vector[1] /= length;
+            vector[2] /= length;
         }
 
         private int findPanelPinchTargetAt(float x, float y) {
@@ -3825,6 +3884,7 @@ public class CardboardVrActivity extends Activity {
             int activatedIndex = -1;
             int scrollOffset;
             int mediaRevision = -1;
+            final float[] anchorDir = new float[] {0f, 0f, -1f};
             float yaw;
             float pitch;
             float halfWidth;

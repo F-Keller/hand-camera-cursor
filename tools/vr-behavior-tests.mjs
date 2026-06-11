@@ -6,24 +6,31 @@ const source = fs.readFileSync(sourcePath, "utf8");
 
 const COMFORT_HALF_FOV_X = 48 * Math.PI / 180;
 const COMFORT_HALF_FOV_Y = 34 * Math.PI / 180;
-const VISIBLE_HALF_YAW = 58 * Math.PI / 180;
-const VISIBLE_HALF_PITCH = 38 * Math.PI / 180;
 const MAX_VISIBLE_CLIP = 1.18;
 
-function wrapRadians(value) {
-  while (value > Math.PI) value -= Math.PI * 2;
-  while (value < -Math.PI) value += Math.PI * 2;
-  return value;
+function dot(a, b) {
+  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 }
 
-function projectAnchor({ yaw, pitch, currentYaw, currentPitch }) {
-  const deltaYaw = wrapRadians(currentYaw - yaw);
-  const deltaPitch = pitch - currentPitch;
-  if (Math.abs(deltaYaw) > VISIBLE_HALF_YAW || Math.abs(deltaPitch) > VISIBLE_HALF_PITCH) return null;
-  const centerX = deltaYaw / COMFORT_HALF_FOV_X;
-  const centerY = deltaPitch / COMFORT_HALF_FOV_Y;
+function projectAnchor({ anchorDir, currentForward, currentRight, currentUp }) {
+  const forwardDepth = dot(anchorDir, currentForward);
+  if (forwardDepth <= 0.05) return null;
+  const centerX = dot(anchorDir, currentRight) / forwardDepth;
+  const centerY = dot(anchorDir, currentUp) / forwardDepth;
   if (Math.abs(centerX) > MAX_VISIBLE_CLIP || Math.abs(centerY) > MAX_VISIBLE_CLIP) return null;
   return { centerX, centerY };
+}
+
+function basisFromYawPitch(yaw, pitch) {
+  const cy = Math.cos(yaw);
+  const sy = Math.sin(yaw);
+  const cp = Math.cos(pitch);
+  const sp = Math.sin(pitch);
+  return {
+    currentForward: [sy * cp, sp, -cy * cp],
+    currentRight: [cy, 0, sy],
+    currentUp: [-sy * sp, cp, cy * sp],
+  };
 }
 
 function isNearPanelCorner(panel, x, y) {
@@ -57,11 +64,12 @@ function isNearPanelMoveEdge(panel, x, y) {
   return nearLeftOrRight || nearTopOrBottom;
 }
 
-const centerAnchor = { yaw: 0, pitch: 0 };
-assert(projectAnchor({ ...centerAnchor, currentYaw: -0.22, currentPitch: 0 }).centerX < 0, "turning device right must move fixed object left");
-assert(projectAnchor({ ...centerAnchor, currentYaw: 0.22, currentPitch: 0 }).centerX > 0, "turning device left must move fixed object right");
-assert(projectAnchor({ ...centerAnchor, currentYaw: 0, currentPitch: 0.18 }).centerY < 0, "looking up must move fixed object down");
-assert(projectAnchor({ ...centerAnchor, currentYaw: 0, currentPitch: -0.18 }).centerY > 0, "looking down must move fixed object up");
+const centerAnchor = { anchorDir: [0, 0, -1] };
+assert(projectAnchor({ ...centerAnchor, ...basisFromYawPitch(0.22, 0) }).centerX < 0, "turning device right must move fixed object left");
+assert(projectAnchor({ ...centerAnchor, ...basisFromYawPitch(-0.22, 0) }).centerX > 0, "turning device left must move fixed object right");
+assert(projectAnchor({ ...centerAnchor, ...basisFromYawPitch(0, 0.18) }).centerY < 0, "looking up must move fixed object down");
+assert(projectAnchor({ ...centerAnchor, ...basisFromYawPitch(0, -0.18) }).centerY > 0, "looking down must move fixed object up");
+assert.equal(projectAnchor({ ...centerAnchor, currentForward: [0, 0, 1], currentRight: [-1, 0, 0], currentUp: [0, 1, 0] }), null, "object behind the camera must not render");
 
 const panel = { centerX: 0, centerY: 0, halfWidth: 0.5, halfHeight: 0.3, scale: 1, depth: 1.25 };
 assert.equal(isNearPanelMoveEdge(panel, 0, 0), false, "pinch in panel center must not move panel");
@@ -80,5 +88,8 @@ assert.match(source, /openMenuVisible\s*=\s*true;/, "Open button must only open 
 assert.doesNotMatch(source, /openMenuVisible\s*=\s*!openMenuVisible;/, "Open button must not toggle closed");
 assert.match(source, /stableGestureMode/, "gesture state must be debounced/exclusive");
 assert.match(source, /distance3d\(thumbTip,\s*indexTip\)/, "pinch must use 3D landmark distance");
+assert.match(source, /projectAnchor\(float\[\]\s+anchorDir\)/, "anchors must be projected from fixed 3D vectors");
+assert.match(source, /dot\(anchorDir,\s*currentRight\)\s*\/\s*forwardDepth/, "horizontal projection must use camera right vector");
+assert.match(source, /setAnchorFromScreen\(panel\.anchorDir,\s*targetCenterX,\s*targetCenterY\)/, "moving a panel must update its 3D anchor direction");
 
 console.log("vr-behavior-tests: ok");
