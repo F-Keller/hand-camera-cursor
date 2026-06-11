@@ -7,6 +7,7 @@ import android.app.Presentation;
 import android.content.ContentUris;
 import android.content.Context;
 import android.database.Cursor;
+import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -41,6 +42,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Looper;
+import android.os.Message;
 import android.os.SystemClock;
 import android.provider.MediaStore;
 import android.util.Range;
@@ -51,6 +53,8 @@ import android.view.View;
 import android.view.WindowManager;
 import android.view.Display;
 import android.webkit.CookieManager;
+import android.webkit.PermissionRequest;
+import android.webkit.WebResourceRequest;
 import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -101,7 +105,7 @@ public class CardboardVrActivity extends Activity {
         "whatsapp"
     };
     private static final String[] WEB_URLS = {
-        "https://m.youtube.com/",
+        "https://m.youtube.com/?app=m&persist_app=1",
         "https://www.google.com/",
         "https://open.spotify.com/",
         "https://meet.google.com/",
@@ -387,12 +391,17 @@ public class CardboardVrActivity extends Activity {
         settings.setAllowFileAccess(false);
         settings.setUseWideViewPort(true);
         settings.setLoadWithOverviewMode(true);
+        settings.setLoadsImagesAutomatically(true);
+        settings.setBlockNetworkImage(false);
+        settings.setBlockNetworkLoads(false);
+        settings.setJavaScriptCanOpenWindowsAutomatically(true);
+        settings.setSupportMultipleWindows(true);
         settings.setSupportZoom(false);
         settings.setBuiltInZoomControls(false);
         settings.setDisplayZoomControls(false);
         settings.setTextZoom(textZoomForKind(slot.kind));
         settings.setCacheMode(WebSettings.LOAD_DEFAULT);
-        settings.setUserAgentString(userAgentForKind(slot.kind));
+        settings.setUserAgentString(userAgentForKind(slot.kind, WebSettings.getDefaultUserAgent(webContext)));
         if (Build.VERSION.SDK_INT >= 21) {
             settings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
             CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true);
@@ -408,6 +417,17 @@ public class CardboardVrActivity extends Activity {
         webView.setFocusableInTouchMode(true);
         webView.setWebViewClient(new WebViewClient() {
             @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                String url = request == null || request.getUrl() == null ? null : request.getUrl().toString();
+                return shouldLoadInSameWebView(view, slot, url);
+            }
+
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, String url) {
+                return shouldLoadInSameWebView(view, slot, url);
+            }
+
+            @Override
             public void onPageStarted(WebView view, String url, Bitmap favicon) {
                 updateWebModeFromUrl(slot, url);
                 if (renderer != null) renderer.setWebLoading(slot.kind, true);
@@ -422,6 +442,39 @@ public class CardboardVrActivity extends Activity {
         });
         webView.setWebChromeClient(new WebChromeClient() {
             @Override
+            public void onPermissionRequest(PermissionRequest request) {
+                if (request == null) return;
+                uiHandler.post(() -> {
+                    try {
+                        request.grant(request.getResources());
+                    } catch (RuntimeException ignored) {
+                    }
+                });
+            }
+
+            @Override
+            public boolean onCreateWindow(WebView view, boolean isDialog, boolean isUserGesture, Message resultMsg) {
+                if (view == null || resultMsg == null) return false;
+                WebView popup = new WebView(view.getContext());
+                popup.setWebViewClient(new WebViewClient() {
+                    @Override
+                    public boolean shouldOverrideUrlLoading(WebView popupView, WebResourceRequest request) {
+                        String url = request == null || request.getUrl() == null ? null : request.getUrl().toString();
+                        return shouldLoadInSameWebView(view, slot, url);
+                    }
+
+                    @Override
+                    public boolean shouldOverrideUrlLoading(WebView popupView, String url) {
+                        return shouldLoadInSameWebView(view, slot, url);
+                    }
+                });
+                WebView.WebViewTransport transport = (WebView.WebViewTransport) resultMsg.obj;
+                transport.setWebView(popup);
+                resultMsg.sendToTarget();
+                return true;
+            }
+
+            @Override
             public void onShowCustomView(View view, WebChromeClient.CustomViewCallback callback) {
                 showWebCustomView(slot, view, callback);
             }
@@ -432,6 +485,16 @@ public class CardboardVrActivity extends Activity {
             }
         });
         return webView;
+    }
+
+    private boolean shouldLoadInSameWebView(WebView view, WebSurfaceSlot slot, String url) {
+        String normalized = normalizeWebUrlForKind(slot == null ? null : slot.kind, url);
+        if (normalized == null) return true;
+        if (!normalized.equals(url)) {
+            view.loadUrl(normalized);
+            return true;
+        }
+        return false;
     }
 
     private void showWebCustomView(WebSurfaceSlot slot, View view, WebChromeClient.CustomViewCallback callback) {
@@ -474,13 +537,53 @@ public class CardboardVrActivity extends Activity {
         slot.customViewCallback = null;
     }
 
-    private static String userAgentForKind(String kind) {
+    private static String userAgentForKind(String kind, String defaultUserAgent) {
+        String modernMobile = defaultUserAgent == null || defaultUserAgent.trim().isEmpty()
+            ? "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 "
+                + "(KHTML, like Gecko) Chrome/125.0.0.0 Mobile Safari/537.36"
+            : defaultUserAgent.replace("; wv", "").replace("Version/4.0 ", "");
+        if ("youtube".equals(kind) || "tiktok".equals(kind) || "meet".equals(kind) || "google".equals(kind)) {
+            return modernMobile;
+        }
         if ("whatsapp".equals(kind) || "spotify".equals(kind)) {
             return "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
                 + "(KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36";
         }
-        return "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 "
-            + "(KHTML, like Gecko) Chrome/125.0.0.0 Mobile Safari/537.36";
+        return modernMobile;
+    }
+
+    private static String normalizeWebUrlForKind(String kind, String url) {
+        if (url == null) return null;
+        String clean = url.trim();
+        if (clean.isEmpty()) return null;
+        String lower = clean.toLowerCase(Locale.US);
+        if (lower.startsWith("http://") || lower.startsWith("https://")) {
+            Uri uri = Uri.parse(clean);
+            String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(Locale.US);
+            if ("youtube".equals(kind) && "youtu.be".equals(host)) {
+                String id = uri.getLastPathSegment();
+                return id == null || id.trim().isEmpty()
+                    ? "https://m.youtube.com/"
+                    : "https://m.youtube.com/watch?v=" + id;
+            }
+            return clean;
+        }
+        if (lower.startsWith("intent://")) {
+            try {
+                Intent intent = Intent.parseUri(clean, Intent.URI_INTENT_SCHEME);
+                String fallback = intent.getStringExtra("browser_fallback_url");
+                if (fallback != null && !fallback.trim().isEmpty()) {
+                    return normalizeWebUrlForKind(kind, fallback);
+                }
+            } catch (Exception ignored) {
+            }
+            return "youtube".equals(kind) ? "https://m.youtube.com/" : null;
+        }
+        if ("youtube".equals(kind)
+            && (lower.startsWith("youtube://") || lower.startsWith("vnd.youtube:") || lower.startsWith("market:"))) {
+            return "https://m.youtube.com/";
+        }
+        return null;
     }
 
     private static int textZoomForKind(String kind) {
@@ -540,12 +643,32 @@ public class CardboardVrActivity extends Activity {
 
     private void recreateWebVirtualDisplayForMode(WebSurfaceSlot slot, int width, int height) {
         uiHandler.post(() -> {
-            String currentUrl = slot.webView == null ? slot.url : slot.webView.getUrl();
             SurfaceTexture surfaceTexture = renderer == null ? null : renderer.getWebSurfaceTexture(slot.kind);
             if (surfaceTexture == null) return;
-            releaseWebVirtualDisplay(slot, true);
-            createWebVirtualDisplay(slot, surfaceTexture, width, height, currentUrl);
+            resizeWebVirtualDisplay(slot, surfaceTexture, width, height);
         });
+    }
+
+    private void resizeWebVirtualDisplay(WebSurfaceSlot slot, SurfaceTexture surfaceTexture, int width, int height) {
+        if (slot == null || surfaceTexture == null) return;
+        slot.width = width;
+        slot.height = height;
+        surfaceTexture.setDefaultBufferSize(width, height);
+        int density = Math.max(320, getResources().getDisplayMetrics().densityDpi);
+        if (slot.virtualDisplay != null) {
+            slot.virtualDisplay.resize(width, height, density);
+        }
+        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT);
+        if (slot.webView != null) {
+            slot.webView.setLayoutParams(params);
+            slot.webView.requestLayout();
+            injectWebTvNavigation(slot.webView, slot.kind);
+        }
+        if (slot.container != null) {
+            slot.container.requestLayout();
+        }
     }
 
     private void createWebVirtualDisplay(WebSurfaceSlot slot, SurfaceTexture surfaceTexture, int width, int height, String initialUrl) {
@@ -723,14 +846,16 @@ public class CardboardVrActivity extends Activity {
                 + "window.__hcVrFocusIndex=0;"
                 + "window.__hcVrLastJump=0;"
                 + "function key(name){try{document.dispatchEvent(new KeyboardEvent('keydown',{key:name,bubbles:true,cancelable:true}));}catch(e){}}"
+                + "function prepareLinks(){try{Array.prototype.forEach.call(document.querySelectorAll('a[target]'),function(a){a.target='_self';});}catch(e){}}"
+                + "function clickable(el){try{return el.closest('a[href],button,[role=\"button\"],input,textarea,select,video')||el.querySelector('a[href],button,[role=\"button\"],input,textarea,select,video')||el;}catch(e){return el;}}"
                 + "function visible(el){var r=el.getBoundingClientRect();var s=getComputedStyle(el);return r.width>24&&r.height>18&&r.bottom>16&&r.top<innerHeight-16&&s.visibility!=='hidden'&&s.display!=='none'&&s.opacity!=='0';}"
-                + "function nodes(){var q='a[href],button,input,textarea,select,[role=\"button\"],[tabindex],video';var raw=Array.prototype.slice.call(document.querySelectorAll(q)).filter(visible);var seen=[];return raw.filter(function(el){var r=el.getBoundingClientRect();var k=Math.round(r.left/8)+\":\"+Math.round(r.top/8)+\":\"+Math.round(r.width/8)+\":\"+Math.round(r.height/8);if(seen.indexOf(k)>=0)return false;seen.push(k);return true;});}"
+                + "function nodes(){prepareLinks();var q='a[href*=\"/watch\"],a[href*=\"/shorts\"],a[href],button,input,textarea,select,[role=\"button\"],[tabindex],video,ytm-rich-item-renderer,ytm-video-with-context-renderer,ytd-rich-item-renderer,ytd-video-renderer,ytd-reel-item-renderer';var raw=Array.prototype.slice.call(document.querySelectorAll(q)).filter(visible);var seen=[];return raw.filter(function(el){var c=clickable(el),r=(c||el).getBoundingClientRect();var k=Math.round(r.left/8)+\":\"+Math.round(r.top/8)+\":\"+Math.round(r.width/8)+\":\"+Math.round(r.height/8);if(seen.indexOf(k)>=0)return false;seen.push(k);return true;});}"
                 + "function clear(list){list.forEach(function(e){e.style.outline='';e.style.outlineOffset='';});}"
-                + "function mark(el){el.style.outline='4px solid #1edcff';el.style.outlineOffset='3px';try{el.scrollIntoView({block:'center',inline:'center',behavior:'smooth'});}catch(e){el.scrollIntoView(false);}}"
+                + "function mark(el){var c=clickable(el)||el;c.style.outline='4px solid #1edcff';c.style.outlineOffset='3px';try{c.scrollIntoView({block:'center',inline:'center',behavior:'smooth'});}catch(e){c.scrollIntoView(false);}}"
                 + "function maxScroll(){var d=document.documentElement,b=document.body;return Math.max(0,Math.max(d.scrollHeight,b?b.scrollHeight:0)-innerHeight);}"
                 + "function safeScroll(delta){var next=Math.max(0,Math.min(maxScroll(),scrollY+delta));if(Math.abs(next-scrollY)<3)return false;window.scrollTo({top:next,behavior:'smooth'});return true;}"
-                + "function fitVideo(){try{if(location.hostname.indexOf('youtube')<0||location.href.indexOf('/watch')<0)return;var st=document.getElementById('__hcVrVideoFit');if(!st){st=document.createElement('style');st.id='__hcVrVideoFit';document.head.appendChild(st);}st.textContent='html,body{background:#000!important;} video{object-fit:contain!important;max-width:100vw!important;max-height:100vh!important;}';Array.prototype.forEach.call(document.querySelectorAll('video'),function(v){try{v.style.objectFit='contain';v.style.maxWidth='100vw';v.style.maxHeight='100vh';}catch(e){}});}catch(e){}}"
-                + "setInterval(fitVideo,1200);fitVideo();"
+                + "function fitVideo(){try{if(location.hostname.indexOf('youtube')<0)return;prepareLinks();var st=document.getElementById('__hcVrVideoFit');if(!st){st=document.createElement('style');st.id='__hcVrVideoFit';document.head.appendChild(st);}var watch=location.href.indexOf('/watch')>=0;st.textContent='html,body{background:#000!important;} ytm-app{background:#000!important;} video{object-fit:contain!important;max-width:100vw!important;max-height:100vh!important;} '+(watch?'#player,ytm-watch,ytm-single-column-watch-next-results-renderer{max-width:100vw!important;overflow:hidden!important;}':'');Array.prototype.forEach.call(document.querySelectorAll('video'),function(v){try{v.style.objectFit='contain';v.style.maxWidth='100vw';v.style.maxHeight='100vh';}catch(e){}});}catch(e){}}"
+                + "setInterval(fitVideo,900);fitVideo();"
                 + "window.__hcVrNav=function(cmd){"
                 + "var verticalVideo=location.href.indexOf('/shorts/')>=0||location.hostname.indexOf('tiktok')>=0;"
                 + "if(verticalVideo&&(cmd==='down'||cmd==='up')){var n=Date.now();if(n-window.__hcVrLastJump<700)return true;window.__hcVrLastJump=n;key(cmd==='down'?'ArrowDown':'ArrowUp');safeScroll((cmd==='down'?1:-1)*innerHeight*0.92);return true;}"
@@ -740,7 +865,7 @@ public class CardboardVrActivity extends Activity {
                 + "if(cmd==='up'||cmd==='left'){idx-=1;if(idx<0){if(safeScroll(-innerHeight*0.42)){window.__hcVrFocusIndex=0;return true;}idx=0;}}"
                 + "window.__hcVrFocusIndex=Math.max(0,Math.min(list.length-1,idx));"
                 + "clear(list);var el=list[window.__hcVrFocusIndex||0];if(!el)return false;mark(el);"
-                + "if(cmd==='select'){try{el.focus&&el.focus({preventScroll:true});}catch(e){try{el.focus&&el.focus();}catch(x){}}setTimeout(function(){try{el.click&&el.click();}catch(e){}try{var v=el.tagName==='VIDEO'?el:document.querySelector('video');if(v){v.muted=false;v.play&&v.play();if(v.requestFullscreen)v.requestFullscreen();}}catch(e){}fitVideo();},30);}"
+                + "if(cmd==='select'){var c=clickable(el)||el;try{c.focus&&c.focus({preventScroll:true});}catch(e){try{c.focus&&c.focus();}catch(x){}}setTimeout(function(){try{c.click&&c.click();}catch(e){}try{var v=c.tagName==='VIDEO'?c:document.querySelector('video');if(v){v.muted=false;v.play&&v.play();}}catch(e){}fitVideo();},30);}"
                 + "return true;};"
                 + "})();",
             null);
@@ -3384,13 +3509,14 @@ public class CardboardVrActivity extends Activity {
             panel.scale = 1f;
             panel.depth = 1f + Math.min(4, panelCount) * 0.10f;
             panel.items = itemsForKind(kind);
-            panel.mediaRevision = mediaRevision;
-            refreshPanelTexture(panel);
             if (isWebKind(kind)) {
                 applyWebAspect(panel);
                 if (browserController != null) {
                     browserController.openWeb(kind);
                 }
+            } else {
+                panel.mediaRevision = mediaRevision;
+                refreshPanelTexture(panel);
             }
             panels[panelCount] = panel;
             panelCount += 1;
