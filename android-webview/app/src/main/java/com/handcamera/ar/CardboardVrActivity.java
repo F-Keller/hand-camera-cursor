@@ -2000,6 +2000,8 @@ public class CardboardVrActivity extends Activity {
         private static final int MAX_VR_PANELS = 12;
         private static final float VISIBLE_HALF_YAW = (float) Math.toRadians(58.0);
         private static final float VISIBLE_HALF_PITCH = (float) Math.toRadians(38.0);
+        private static final String VERIFIED_SPATIAL_ANCHORING_MODE =
+            "CARD_VIEW_MATRIX_ROW_BASIS_VERIFIED_ON_VRBOX_2026_06_11";
 
         private static final float[] FULLSCREEN_VERTICES = {
             -1f, -1f, 0f, 1f,
@@ -2536,6 +2538,9 @@ public class CardboardVrActivity extends Activity {
             cardboardApi.getPose(posePosition, poseOrientation);
             float[] matrix = MathUtils.getMatrixFromPose(posePosition, poseOrientation);
             System.arraycopy(matrix, 0, headPose, 0, 16);
+            // Verified functional on VRBox: match Cardboard HeadTransform row-basis indexing.
+            // Do not convert these to column indexing. Row basis keeps fixed panels moving opposite
+            // to head motion: turn right -> panel exits left, look up -> panel exits down.
             currentRight[0] = headPose[0];
             currentRight[1] = headPose[4];
             currentRight[2] = headPose[8];

@@ -94,5 +94,7 @@ assert.match(source, /setAnchorFromScreen\(panel\.anchorDir,\s*targetCenterX,\s*
 assert.match(source, /currentRight\[1\]\s*=\s*headPose\[4\]/, "right vector must follow Cardboard HeadTransform matrix indexing");
 assert.match(source, /currentUp\[2\]\s*=\s*headPose\[9\]/, "up vector must follow Cardboard HeadTransform matrix indexing");
 assert.match(source, /currentForward\[0\]\s*=\s*-headPose\[2\]/, "forward vector must follow Cardboard HeadTransform matrix indexing");
+assert.match(source, /CARD_VIEW_MATRIX_ROW_BASIS_VERIFIED_ON_VRBOX_2026_06_11/, "verified VRBox spatial anchoring flag must stay in code");
+assert.match(source, /turn right -> panel exits left,\s*look up -> panel exits down/, "verified movement behavior comment must stay in code");
 
 console.log("vr-behavior-tests: ok");
