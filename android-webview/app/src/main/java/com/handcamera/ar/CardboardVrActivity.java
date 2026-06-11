@@ -2122,10 +2122,10 @@ public class CardboardVrActivity extends Activity {
         private static final long HEAD_PREDICTION_NS = 50_000_000L;
         private static final long MIN_LOADING_MS = 1700L;
         private static final long MAX_BOOT_PRELOAD_WAIT_MS = 12000L;
-        private static final boolean USE_VRBOX_GENTLE_LENS_PROFILE = true;
-        private static final boolean USE_SOFT_STEREO_COMPOSITOR = USE_VRBOX_GENTLE_LENS_PROFILE;
-        private static final float SOFT_STEREO_BARREL_K1 = 0.035f;
-        private static final float SOFT_STEREO_LENS_SCALE = 0.966f;
+        private static final boolean USE_VRBOX_NO_BARREL_TEST_PROFILE = true;
+        private static final boolean USE_SOFT_STEREO_COMPOSITOR = USE_VRBOX_NO_BARREL_TEST_PROFILE;
+        private static final float SOFT_STEREO_BARREL_K1 = 0.0f;
+        private static final float SOFT_STEREO_LENS_SCALE = 1.0f;
         private static final long SELECTOR_DWELL_MS = 850L;
         private static final long SELECTOR_CLICK_COOLDOWN_MS = 900L;
         private static final int MAX_VR_PANELS = 12;
