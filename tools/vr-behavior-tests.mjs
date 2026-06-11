@@ -91,5 +91,8 @@ assert.match(source, /distance3d\(thumbTip,\s*indexTip\)/, "pinch must use 3D la
 assert.match(source, /projectAnchor\(float\[\]\s+anchorDir\)/, "anchors must be projected from fixed 3D vectors");
 assert.match(source, /dot\(anchorDir,\s*currentRight\)\s*\/\s*forwardDepth/, "horizontal projection must use camera right vector");
 assert.match(source, /setAnchorFromScreen\(panel\.anchorDir,\s*targetCenterX,\s*targetCenterY\)/, "moving a panel must update its 3D anchor direction");
+assert.match(source, /currentRight\[1\]\s*=\s*headPose\[4\]/, "right vector must follow Cardboard HeadTransform matrix indexing");
+assert.match(source, /currentUp\[2\]\s*=\s*headPose\[9\]/, "up vector must follow Cardboard HeadTransform matrix indexing");
+assert.match(source, /currentForward\[0\]\s*=\s*-headPose\[2\]/, "forward vector must follow Cardboard HeadTransform matrix indexing");
 
 console.log("vr-behavior-tests: ok");
