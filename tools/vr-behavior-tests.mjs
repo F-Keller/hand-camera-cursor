@@ -105,6 +105,13 @@ assert.match(source, /turn right -> panel exits left,\s*look up -> panel exits d
 assert.match(source, /USE_VRBOX_LENS_SHAPE_PROFILE\s*=\s*true/, "VRBox lens-shape profile must stay enabled for headset-compatible phone output");
 assert.match(source, /SOFT_STEREO_BARREL_K1\s*=\s*0\.58f/, "VRBox lens-shape profile must use visible barrel pre-distortion");
 assert.match(source, /SOFT_STEREO_LENS_SCALE\s*=\s*1\.0f/, "VRBox lens-shape profile must preserve eye scale");
+assert.match(source, /VRBOX_EYE_WIDTH_RATIO\s*=\s*0\.70f/, "VRBox lens viewport must match the reference width");
+assert.match(source, /VRBOX_EYE_HEIGHT_RATIO\s*=\s*0\.78f/, "VRBox lens viewport must match the reference height");
+assert.match(source, /VRBOX_LEFT_EYE_X_RATIO\s*=\s*0\.28f/, "left VRBox lens viewport must be shifted toward the center like the reference");
+assert.match(source, /VRBOX_RIGHT_EYE_X_RATIO\s*=\s*0\.105f/, "right VRBox lens viewport must be shifted like the reference");
+assert.match(source, /VRBOX_EYE_BOTTOM_RATIO\s*=\s*0\.08f/, "VRBox lens viewport must keep the same lower margin as the reference");
+assert.match(source, /glViewport\(leftX,\s*eyeBottom,\s*eyeViewportWidth,\s*eyeViewportHeight\)/, "left eye must render inside the calibrated VRBox lens viewport");
+assert.match(source, /glViewport\(rightX,\s*eyeBottom,\s*eyeViewportWidth,\s*eyeViewportHeight\)/, "right eye must render inside the calibrated VRBox lens viewport");
 assert.match(source, /uniform float uLensScale/, "soft compositor shader must keep lens scale uniform for profile switching");
 assert.doesNotMatch(source, /texture2D\(uTexture,\s*clamp\(uv,\s*0\.0,\s*1\.0\)\)/, "soft compositor must not stretch edges with clamped UVs");
 

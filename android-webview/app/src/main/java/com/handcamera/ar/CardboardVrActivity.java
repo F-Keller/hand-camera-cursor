@@ -2126,6 +2126,11 @@ public class CardboardVrActivity extends Activity {
         private static final boolean USE_SOFT_STEREO_COMPOSITOR = USE_VRBOX_LENS_SHAPE_PROFILE;
         private static final float SOFT_STEREO_BARREL_K1 = 0.58f;
         private static final float SOFT_STEREO_LENS_SCALE = 1.0f;
+        private static final float VRBOX_EYE_WIDTH_RATIO = 0.70f;
+        private static final float VRBOX_EYE_HEIGHT_RATIO = 0.78f;
+        private static final float VRBOX_LEFT_EYE_X_RATIO = 0.28f;
+        private static final float VRBOX_RIGHT_EYE_X_RATIO = 0.105f;
+        private static final float VRBOX_EYE_BOTTOM_RATIO = 0.08f;
         private static final long SELECTOR_DWELL_MS = 850L;
         private static final long SELECTOR_CLICK_COOLDOWN_MS = 900L;
         private static final int MAX_VR_PANELS = 12;
@@ -3882,10 +3887,15 @@ public class CardboardVrActivity extends Activity {
             GLES20.glDisable(GLES20.GL_DEPTH_TEST);
             GLES20.glClearColor(0f, 0f, 0f, 1f);
             GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT | GLES20.GL_DEPTH_BUFFER_BIT);
-            int leftWidth = screenWidth / 2;
-            GLES20.glViewport(0, 0, leftWidth, screenHeight);
+            int halfScreen = screenWidth / 2;
+            int eyeViewportWidth = Math.max(2, Math.round(halfScreen * VRBOX_EYE_WIDTH_RATIO));
+            int eyeViewportHeight = Math.max(2, Math.round(screenHeight * VRBOX_EYE_HEIGHT_RATIO));
+            int eyeBottom = Math.max(0, Math.round(screenHeight * VRBOX_EYE_BOTTOM_RATIO));
+            int leftX = Math.max(0, Math.round(halfScreen * VRBOX_LEFT_EYE_X_RATIO));
+            int rightX = Math.max(halfScreen, halfScreen + Math.round(halfScreen * VRBOX_RIGHT_EYE_X_RATIO));
+            GLES20.glViewport(leftX, eyeBottom, eyeViewportWidth, eyeViewportHeight);
             drawSoftEyeTexture(leftTarget.texture[0]);
-            GLES20.glViewport(leftWidth, 0, screenWidth - leftWidth, screenHeight);
+            GLES20.glViewport(rightX, eyeBottom, eyeViewportWidth, eyeViewportHeight);
             drawSoftEyeTexture(rightTarget.texture[0]);
         }
 
