@@ -102,9 +102,9 @@ assert.match(source, /currentUp\[2\]\s*=\s*headPose\[9\]/, "up vector must follo
 assert.match(source, /currentForward\[0\]\s*=\s*-headPose\[2\]/, "forward vector must follow Cardboard HeadTransform matrix indexing");
 assert.match(source, /CARD_VIEW_MATRIX_ROW_BASIS_VERIFIED_ON_VRBOX_2026_06_11/, "verified VRBox spatial anchoring flag must stay in code");
 assert.match(source, /turn right -> panel exits left,\s*look up -> panel exits down/, "verified movement behavior comment must stay in code");
-assert.match(source, /USE_VRBOX_NO_BARREL_TEST_PROFILE\s*=\s*true/, "VRBox no-barrel test profile must stay enabled for this test build");
-assert.match(source, /SOFT_STEREO_BARREL_K1\s*=\s*0\.0f/, "VRBox no-barrel test profile must remove barrel distortion");
-assert.match(source, /SOFT_STEREO_LENS_SCALE\s*=\s*1\.0f/, "VRBox no-barrel test profile must not pre-scale the eye image");
+assert.match(source, /USE_VRBOX_LENS_SHAPE_PROFILE\s*=\s*true/, "VRBox lens-shape profile must stay enabled for headset-compatible phone output");
+assert.match(source, /SOFT_STEREO_BARREL_K1\s*=\s*0\.58f/, "VRBox lens-shape profile must use visible barrel pre-distortion");
+assert.match(source, /SOFT_STEREO_LENS_SCALE\s*=\s*1\.0f/, "VRBox lens-shape profile must preserve eye scale");
 assert.match(source, /uniform float uLensScale/, "soft compositor shader must keep lens scale uniform for profile switching");
 assert.doesNotMatch(source, /texture2D\(uTexture,\s*clamp\(uv,\s*0\.0,\s*1\.0\)\)/, "soft compositor must not stretch edges with clamped UVs");
 
