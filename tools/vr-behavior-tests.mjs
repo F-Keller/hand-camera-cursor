@@ -17,8 +17,8 @@ function wrapRadians(value) {
 }
 
 function projectAnchor({ yaw, pitch, currentYaw, currentPitch }) {
-  const deltaYaw = wrapRadians(yaw - currentYaw);
-  const deltaPitch = currentPitch - pitch;
+  const deltaYaw = wrapRadians(currentYaw - yaw);
+  const deltaPitch = pitch - currentPitch;
   if (Math.abs(deltaYaw) > VISIBLE_HALF_YAW || Math.abs(deltaPitch) > VISIBLE_HALF_PITCH) return null;
   const centerX = deltaYaw / COMFORT_HALF_FOV_X;
   const centerY = deltaPitch / COMFORT_HALF_FOV_Y;
@@ -58,10 +58,10 @@ function isNearPanelMoveEdge(panel, x, y) {
 }
 
 const centerAnchor = { yaw: 0, pitch: 0 };
-assert(projectAnchor({ ...centerAnchor, currentYaw: 0.22, currentPitch: 0 }).centerX < 0, "turning device right must move fixed object left");
-assert(projectAnchor({ ...centerAnchor, currentYaw: -0.22, currentPitch: 0 }).centerX > 0, "turning device left must move fixed object right");
-assert(projectAnchor({ ...centerAnchor, currentYaw: 0, currentPitch: -0.18 }).centerY < 0, "looking up must move fixed object down");
-assert(projectAnchor({ ...centerAnchor, currentYaw: 0, currentPitch: 0.18 }).centerY > 0, "looking down must move fixed object up");
+assert(projectAnchor({ ...centerAnchor, currentYaw: -0.22, currentPitch: 0 }).centerX < 0, "turning device right must move fixed object left");
+assert(projectAnchor({ ...centerAnchor, currentYaw: 0.22, currentPitch: 0 }).centerX > 0, "turning device left must move fixed object right");
+assert(projectAnchor({ ...centerAnchor, currentYaw: 0, currentPitch: 0.18 }).centerY < 0, "looking up must move fixed object down");
+assert(projectAnchor({ ...centerAnchor, currentYaw: 0, currentPitch: -0.18 }).centerY > 0, "looking down must move fixed object up");
 
 const panel = { centerX: 0, centerY: 0, halfWidth: 0.5, halfHeight: 0.3, scale: 1, depth: 1.25 };
 assert.equal(isNearPanelMoveEdge(panel, 0, 0), false, "pinch in panel center must not move panel");

@@ -3495,8 +3495,8 @@ public class CardboardVrActivity extends Activity {
         }
 
         private float[] projectAnchor(float yaw, float pitch) {
-            float deltaYaw = wrapRadians(yaw - currentYaw);
-            float deltaPitch = currentPitch - pitch;
+            float deltaYaw = wrapRadians(currentYaw - yaw);
+            float deltaPitch = pitch - currentPitch;
             if (Math.abs(deltaYaw) > VISIBLE_HALF_YAW || Math.abs(deltaPitch) > VISIBLE_HALF_PITCH) {
                 return null;
             }
@@ -3537,8 +3537,8 @@ public class CardboardVrActivity extends Activity {
             } else {
                 float targetCenterX = clamp(pinchStartPanelCenterX + (cursorX - pinchStartCursorX), -0.92f, 0.92f);
                 float targetCenterY = clamp(pinchStartPanelCenterY + (cursorY - pinchStartCursorY), -0.86f, 0.86f);
-                panel.yaw = currentYaw + targetCenterX * COMFORT_HALF_FOV_X;
-                panel.pitch = currentPitch - targetCenterY * COMFORT_HALF_FOV_Y;
+                panel.yaw = currentYaw - targetCenterX * COMFORT_HALF_FOV_X;
+                panel.pitch = currentPitch + targetCenterY * COMFORT_HALF_FOV_Y;
             }
         }
 
