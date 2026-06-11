@@ -2122,8 +2122,10 @@ public class CardboardVrActivity extends Activity {
         private static final long HEAD_PREDICTION_NS = 50_000_000L;
         private static final long MIN_LOADING_MS = 1700L;
         private static final long MAX_BOOT_PRELOAD_WAIT_MS = 12000L;
-        private static final boolean USE_SOFT_STEREO_COMPOSITOR = false;
-        private static final float SOFT_STEREO_BARREL_K1 = 0.10f;
+        private static final boolean USE_VRBOX_GENTLE_LENS_PROFILE = true;
+        private static final boolean USE_SOFT_STEREO_COMPOSITOR = USE_VRBOX_GENTLE_LENS_PROFILE;
+        private static final float SOFT_STEREO_BARREL_K1 = 0.035f;
+        private static final float SOFT_STEREO_LENS_SCALE = 0.966f;
         private static final long SELECTOR_DWELL_MS = 850L;
         private static final long SELECTOR_CLICK_COOLDOWN_MS = 900L;
         private static final int MAX_VR_PANELS = 12;
@@ -3893,6 +3895,7 @@ public class CardboardVrActivity extends Activity {
             int texCoord = GLES20.glGetAttribLocation(softStereoProgram, "aTexCoord");
             int texture = GLES20.glGetUniformLocation(softStereoProgram, "uTexture");
             int barrelK1 = GLES20.glGetUniformLocation(softStereoProgram, "uBarrelK1");
+            int lensScale = GLES20.glGetUniformLocation(softStereoProgram, "uLensScale");
             softStereoBuffer.position(0);
             GLES20.glVertexAttribPointer(position, 2, GLES20.GL_FLOAT, false, 16, softStereoBuffer);
             GLES20.glEnableVertexAttribArray(position);
@@ -3900,6 +3903,7 @@ public class CardboardVrActivity extends Activity {
             GLES20.glVertexAttribPointer(texCoord, 2, GLES20.GL_FLOAT, false, 16, softStereoBuffer);
             GLES20.glEnableVertexAttribArray(texCoord);
             GLES20.glUniform1f(barrelK1, SOFT_STEREO_BARREL_K1);
+            GLES20.glUniform1f(lensScale, SOFT_STEREO_LENS_SCALE);
             GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textureId);
             GLES20.glUniform1i(texture, 0);
@@ -4748,13 +4752,18 @@ public class CardboardVrActivity extends Activity {
             "precision mediump float;\n"
                 + "uniform sampler2D uTexture;\n"
                 + "uniform float uBarrelK1;\n"
+                + "uniform float uLensScale;\n"
                 + "varying vec2 vTexCoord;\n"
                 + "void main() {\n"
-                + "  vec2 centered = vTexCoord * 2.0 - 1.0;\n"
+                + "  vec2 centered = (vTexCoord * 2.0 - 1.0) * uLensScale;\n"
                 + "  float r2 = dot(centered, centered);\n"
                 + "  vec2 uv = centered * (1.0 + uBarrelK1 * r2);\n"
                 + "  uv = uv * 0.5 + 0.5;\n"
-                + "  gl_FragColor = texture2D(uTexture, clamp(uv, 0.0, 1.0));\n"
+                + "  if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {\n"
+                + "    gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);\n"
+                + "  } else {\n"
+                + "    gl_FragColor = texture2D(uTexture, uv);\n"
+                + "  }\n"
                 + "}\n";
     }
 }
