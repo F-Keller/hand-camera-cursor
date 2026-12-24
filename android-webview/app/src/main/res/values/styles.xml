@@ -8,4 +8,10 @@
         <item name="android:navigationBarColor">#06080d</item>
         <item name="android:colorAccent">#1edcff</item>
     </style>
+
+    <!-- Same colour as the first frame of the opening, so the app starts without a flash. -->
+    <style name="VrTheme" parent="AppTheme">
+        <item name="android:windowBackground">@color/ink</item>
+        <item name="android:navigationBarColor">@color/ink</item>
+    </style>
 </resources>
