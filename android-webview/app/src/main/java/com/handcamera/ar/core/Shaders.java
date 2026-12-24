@@ -47,8 +47,18 @@ final class Shaders {
             + "}\n";
 
     static final int BONES = 22;
+    /** How much of the room shows through a window right around the hand. */
+    private static final String VEIL = "0.26";
+    /** A little less than solid, so the key or button under a finger can still be made out. */
+    private static final String HAND_OPACITY = "0.92";
 
-    /** The user's own hands, cut out of the camera picture and laid over the windows. */
+    /**
+     * The user's own hands, taken from the camera picture and laid over the windows.
+     *
+     * <p>The bones say roughly where the hand is, a moment late and a little wide. So only the middle
+     * of each finger is taken for granted; towards the edges a pixel counts as hand when it has the
+     * colour of the hand. What is not hand leaves the window whole, just see-through around it.
+     */
     static final String HAND_FRAGMENT =
         EXTERNAL + PRECISION + CAMERA
             + "varying vec3 vRay;\n"
@@ -57,6 +67,9 @@ final class Shaders {
             + "uniform vec2 uGirth[" + BONES + "];\n"
             + "uniform float uAlpha;\n"
             + "uniform float uSoft;\n"
+            + "uniform vec3 uReach;\n"
+            + "uniform vec4 uSkin;\n"
+            + "vec2 tint(vec3 c) { return c.rg / (c.r + c.g + c.b + 0.03); }\n"
             + "void main() {\n"
             + "  float d = 1.0;\n"
             + "  for (int i = 0; i < " + BONES + "; i++) {\n"
@@ -65,9 +78,24 @@ final class Shaders {
             + "    float t = clamp(dot(a, b) / max(dot(b, b), 1e-7), 0.0, 1.0);\n"
             + "    d = min(d, length(a - t * b) - mix(uGirth[i].x, uGirth[i].y, t));\n"
             + "  }\n"
-            + "  float k = uAlpha * (1.0 - smoothstep(-uSoft, uSoft, d));\n"
+            + "  if (d > uReach.z) discard;\n"
+            + "  vec3 c = camera(vRay);\n"
+            + "  float shape = 1.0 - smoothstep(-uSoft, uSoft, d);\n"
+            // Sensor noise would fray the edge, so the colour is judged over a small neighbourhood.
+            + "  vec2 o = vec2(uSoft * 0.55, uSoft * 0.25);\n"
+            + "  vec3 m = 0.2 * (c + camera(vRay + vec3(o, 0.0)) + camera(vRay - vec3(o, 0.0))\n"
+            + "    + camera(vRay + vec3(-o.y, o.x, 0.0)) + camera(vRay + vec3(o.y, -o.x, 0.0)));\n"
+            + "  vec3 grey = vec3(0.3, 0.6, 0.1);\n"
+            + "  float light = dot(m, grey) / (dot(uSkin.rgb, grey) + 0.02);\n"
+            + "  float alike = (1.0 - smoothstep(0.028, 0.085, distance(tint(m), tint(uSkin.rgb))))\n"
+            + "    * smoothstep(0.22, 0.45, light) * (1.0 - smoothstep(1.9, 2.8, light));\n"
+            + "  float near = 1.0 - smoothstep(uReach.y * 0.5, uReach.y, d);\n"
+            + "  float unsure = uSkin.a * smoothstep(-uReach.x, -uReach.x * 0.35, d);\n"
+            + "  float solid = mix(shape, alike * near, unsure);\n"
+            + "  float veil = " + VEIL + " * (1.0 - smoothstep(-uReach.x, uReach.z, d));\n"
+            + "  float k = uAlpha * max(solid * " + HAND_OPACITY + ", veil);\n"
             + "  if (k < 0.004) discard;\n"
-            + "  gl_FragColor = vec4(camera(vRay) * k, k);\n"
+            + "  gl_FragColor = vec4(c * k, k);\n"
             + "}\n";
 
     /** A flat rectangle somewhere in front of the eye; vLocal is in tan units from its centre. */

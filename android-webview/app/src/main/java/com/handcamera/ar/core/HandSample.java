@@ -21,6 +21,9 @@ public final class HandSample {
     public final float[] wz = new float[POINTS];
     public float score;
     public boolean right;
+    /** Typical colour of the hand in the picture, 0..1 each; see {@link SkinTone}. */
+    public final float[] skin = new float[3];
+    public boolean hasSkin;
 
     /**
      * Distance from the eye to the centre of the hand, in metres.
@@ -97,6 +100,12 @@ public final class HandSample {
     /** Above ~0.9 the index finger is not folded into the palm, so a fist is not a pinch. */
     float indexReach() {
         return worldDistance(INDEX_TIP, WRIST) / Math.max(worldDistance(INDEX_PIP, WRIST), 1e-4f);
+    }
+
+    /** 1 when the index finger is seen from the side, 0 when it points straight away from the eye. */
+    float indexAcross(float distance) {
+        float seen = Geo.hypot(x[INDEX_TIP] - x[INDEX_MCP], y[INDEX_TIP] - y[INDEX_MCP]) * distance;
+        return seen / Math.max(worldDistance(INDEX_TIP, INDEX_MCP), 1e-3f);
     }
 
     float worldDistance(int a, int b) {

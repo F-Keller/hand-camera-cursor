@@ -68,8 +68,10 @@ O app Android em `android-webview` mostra a sala pela camera, janelas presas no 
 | Segurar um canto da janela e arrastar | Muda o tamanho |
 | Segurar a pinca no vazio e arrastar | Gira todas as janelas |
 | Palma virada para voce + pinca | Abre o menu |
-| Palma virada para voce + segurar a pinca | Traz tudo de volta para a frente |
+| Palma virada para voce + segurar a pinca ate o anel fechar | Traz tudo de volta para a frente |
 | Tocar as teclas no ar com o indicador | Digita, com as duas maos |
+
+A pinca so vale quando os dedos partem de abertos. Fechar a mao, ou entrar na tela com os dedos ja juntos, nao clica. A mao aparece na frente das janelas, que ficam translucidas em volta dela.
 
 O teclado abre sozinho ao tocar em um campo de texto. Tambem da para digitar com a pinca, apontando para a tecla. Em `Ajustes` ficam a forca do toque e da pinca, a camera usada, o ajuste das lentes e as medicoes de desempenho.
 

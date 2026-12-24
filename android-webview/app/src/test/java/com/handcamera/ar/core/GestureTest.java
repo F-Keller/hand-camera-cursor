@@ -165,7 +165,7 @@ public class GestureTest {
         rig.hand.aim(0f, 0f);
         rig.run(1f);
         rig.pinch(1f, 0.1f);
-        rig.run(1.1f);
+        rig.run(1.7f);
         rig.pinch(0f, 0.1f);
         rig.run(0.5f);
         assertEquals(1.2f, w.yaw, 0.03f);
@@ -178,7 +178,7 @@ public class GestureTest {
         rig.headYaw = 1.5f;
         rig.run(0.5f);
         rig.pinch(1f, 0.1f);
-        rig.run(1.2f);
+        rig.run(1.7f);
         rig.pinch(0f, 0.1f);
         assertNotNull(rig.world.stage.find(Stage.HOME));
     }

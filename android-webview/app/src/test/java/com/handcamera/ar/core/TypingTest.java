@@ -97,6 +97,8 @@ public class TypingTest {
         rig.pinch(1f, 0.09f);
         rig.run(1.2f);
         rig.pinch(0f, 0.1f);
+        // The camera shows the open fingers a moment later.
+        rig.run(0.1f);
         assertTrue("left: " + rig.typed, rig.typed.length() < 19);
         int left = rig.typed.length();
         rig.run(0.5f);

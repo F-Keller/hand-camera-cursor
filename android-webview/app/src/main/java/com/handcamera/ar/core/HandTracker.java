@@ -61,10 +61,12 @@ public final class HandTracker {
         feed(a, forA, frame.captureNs);
         feed(b, forB, frame.captureNs);
         if (a.live && b.live && a.right == b.right) {
-            // Two hands cannot both be the right one: the one further left is the left hand.
-            boolean aIsRight = a.sample.x[HandSample.MIDDLE_MCP] > b.sample.x[HandSample.MIDDLE_MCP];
-            a.right = aIsRight;
-            b.right = !aIsRight;
+            // Two hands cannot both be the right one. The one seen less clearly gives in; when both
+            // are as clear, the one further left is the left hand.
+            boolean aFurtherRight = a.sample.x[HandSample.MIDDLE_MCP] > b.sample.x[HandSample.MIDDLE_MCP];
+            float clearer = a.sideEvidence() - b.sideEvidence();
+            boolean aStays = Math.abs(clearer) > 0.25f ? clearer > 0f : aFurtherRight == a.right;
+            (aStays ? b : a).turnInto(!a.right);
         }
     }
 

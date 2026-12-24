@@ -22,7 +22,7 @@ public final class SceneRenderer {
 
     private static final String[] RAY_NAMES = {
         "uRect", "uTan", "uWarp", "uCamera", "uCameraMatrix", "uSpin", "uCameraTan",
-        "uBone", "uGirth", "uAlpha", "uSoft"
+        "uBone", "uGirth", "uAlpha", "uSoft", "uReach", "uSkin"
     };
     private static final String[] PICTURE_NAMES = {
         "uTan", "uCentre", "uRight", "uUp", "uReach", "uPicture", "uMatrix", "uRegion", "uHalf",
@@ -173,7 +173,11 @@ public final class SceneRenderer {
             bone(k++, FINGERS[i][0], FINGERS[i][1], a * metre, (last ? a * 0.88f : a) * metre);
         }
         for (int[] p : PALM) bone(k++, p[0], p[1], 0.0165f * metre, 0.0150f * metre);
-        float margin = 0.026f * metre;
+        // A moving hand is ahead of where its bones were found: look for it a bit further out.
+        float speed = Geo.hypot(track.aimYawSpeed() / 1.10f, track.aimPitchSpeed() / 1.30f);
+        float ahead = Math.min(0.045f * speed, 0.05f);
+        float veil = 0.034f * metre + ahead;
+        float margin = 0.017f * metre + veil;
         minX = Math.max(minX - margin, -view.tanX);
         maxX = Math.min(maxX + margin, view.tanX);
         minY = Math.max(minY - margin, -view.tanY);
@@ -189,6 +193,8 @@ public final class SceneRenderer {
         gpu.set2(handUniforms[8], girth, Shaders.BONES);
         gpu.set(handUniforms[9], ui.fade);
         gpu.set(handUniforms[10], 0.0035f * metre);
+        gpu.set(handUniforms[11], 0.0080f * metre + ahead, 0.0045f * metre + ahead, veil);
+        gpu.set(handUniforms[12], track.skin[0], track.skin[1], track.skin[2], track.skinKnown);
         gpu.quad();
     }
 

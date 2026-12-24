@@ -41,10 +41,15 @@ public final class Interaction {
     /** A pinch bends the aim just before it is noticed; clicks use the aim from this long before. */
     private static final long CLICK_LOOKBACK = 90 * MS;
     private static final long KEY_LOOKBACK = 110 * MS;
-    /** Movement below this is a click, above it a drag (tan units, about one degree). */
-    private static final float SLOP = 0.020f;
-    private static final float BAR_SLOP = 0.007f;
-    public static final long HOLD_NS = 800 * MS;
+    /**
+     * Movement below this is a click, above it a drag (tan units). Closing the fingers drags the
+     * hand along by up to 15 mm, which is almost three degrees of the ray.
+     */
+    private static final float SLOP = 0.050f;
+    private static final float EMPTY_SLOP = 0.032f;
+    private static final float BAR_SLOP = 0.012f;
+    /** Well above a slow pinch, so that holding is always on purpose. */
+    public static final long HOLD_NS = 1300 * MS;
     private static final long KEY_REPEAT_DELAY = 450 * MS;
     private static final long KEY_REPEAT_EVERY = 85 * MS;
     private static final long KEY_GUARD = 260 * MS;
@@ -172,6 +177,7 @@ public final class Interaction {
             return;
         }
         if (ui.grab == FREE && !track.pinched) chooseMode(ui, track, nowNs);
+        track.overKeys = ui.mode == MODE_TOUCH;
         follow(ui, track, dt, shownNs);
 
         boolean down = track.pinched && !ui.wasPinched;
@@ -188,7 +194,7 @@ public final class Interaction {
             if (down) grab(ui, track, nowNs);
         }
         if (ui.grab != FREE && !up) hold(ui, nowNs);
-        if (up) release(ui, track, nowNs, false);
+        if (up) release(ui, track, nowNs, track.spoiled);
         if (ui.grab == FREE) {
             ui.hold = 0f;
             ui.onSomething = ui.mode == MODE_RAY && !blockedByKeyboard(ui.ray) && stage.pick(ui.ray, ui.hover);
@@ -198,7 +204,7 @@ public final class Interaction {
 
     private void chooseMode(HandUi ui, HandTrack track, long nowNs) {
         boolean overKeys = overKeyboard(track);
-        boolean palm = ui.mode == MODE_PALM ? track.facing > 0.30f : track.facing > 0.52f;
+        boolean palm = ui.mode == MODE_PALM ? track.facing > 0.30f : track.facing > 0.52f && track.sideIsSure();
         if (!palm || overKeys) {
             ui.palmSinceNs = nowNs;
             ui.mode = overKeys ? MODE_TOUCH : MODE_RAY;
@@ -258,7 +264,7 @@ public final class Interaction {
             ui.grab = ON_KEY;
             ui.grabNs = nowNs;
             ui.nextRepeatNs = nowNs + KEY_REPEAT_DELAY;
-            if (!recent) {
+            if (!recent && !track.tap.isDown()) {
                 track.tipAt(track.pinchStartNs - KEY_LOOKBACK, angles);
                 track.tap.suppress(track.lastSeenNs);
                 type(ui, keyUnder(angles), nowNs);
@@ -377,7 +383,7 @@ public final class Interaction {
 
     private void holdEmpty(HandUi ui, long nowNs) {
         float yaw = Geo.wrap(ui.yaw - ui.refYaw);
-        if (!ui.dragging && Geo.hypot(yaw, ui.pitch - ui.refPitch) > SLOP * 1.6f) {
+        if (!ui.dragging && Geo.hypot(yaw, ui.pitch - ui.refPitch) > EMPTY_SLOP) {
             ui.dragging = true;
             ui.refYaw = ui.yaw;
             ui.hold = 0f;

@@ -112,6 +112,21 @@ public final class World implements Interaction.Actions {
         }
     }
 
+    /** What each hand is taken to be doing, for the measurements on screen. */
+    public String describeHands() {
+        StringBuilder text = new StringBuilder();
+        for (int i = 0; i < 2; i++) {
+            HandTrack track = tracker.tracks[i];
+            if (!track.live) continue;
+            int mode = interaction.hands[i].mode;
+            text.append(track.right ? "  D " : "  E ")
+                .append(track.pinched ? "pinça " : mode == Interaction.MODE_PALM ? "palma "
+                    : mode == Interaction.MODE_TOUCH ? "tecla " : "aberta ")
+                .append(Math.round(track.gapMetres() * 1000f));
+        }
+        return text.toString();
+    }
+
     /** Opens the first window once the head tracker has settled. */
     private void start() {
         if (started) return;

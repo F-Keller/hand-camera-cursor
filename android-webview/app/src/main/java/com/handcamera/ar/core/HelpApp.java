@@ -12,7 +12,7 @@ final class HelpApp extends ScrollApp {
         {"resize", "Mudar o tamanho", "Segure um canto da janela e arraste."},
         {"spin", "Girar as janelas", "Segure a pinça no vazio e arraste."},
         {"palm", "Abrir o menu", "Vire a palma para você e faça a pinça."},
-        {"hold", "Trazer tudo de volta", "Palma para você e segure a pinça."},
+        {"hold", "Trazer tudo de volta", "Palma para você, pinça até o anel fechar."},
         {"type", "Digitar", "Toque as teclas no ar com o indicador."},
     };
 

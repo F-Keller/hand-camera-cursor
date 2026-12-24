@@ -23,6 +23,7 @@ import com.handcamera.ar.core.HandFrame;
 import com.handcamera.ar.core.HandSample;
 import com.handcamera.ar.core.SceneRenderer;
 import com.handcamera.ar.core.Settings;
+import com.handcamera.ar.core.SkinTone;
 import com.handcamera.ar.core.View;
 import com.handcamera.ar.core.World;
 
@@ -207,7 +208,9 @@ final class HandEngine {
             HandLandmarkerResult result = landmarker.detectForVideo(new BitmapImageBuilder(bitmap).build(), stampMs);
             float took = (System.nanoTime() - start) * 1e-6f;
             inferenceMs = inferenceMs == 0f ? took : inferenceMs + 0.1f * (took - inferenceMs);
-            world.submit(new HandFrame(captureNs, convert(result, tanX, tanY), took));
+            HandSample[] hands = convert(result, tanX, tanY);
+            for (HandSample hand : hands) SkinTone.measure(pixels, WIDTH, HEIGHT, tanX, tanY, hand);
+            world.submit(new HandFrame(captureNs, hands, took));
             processed++;
             failures = 0;
             if (provingGpu && ++goodFrames > 90) {

@@ -30,9 +30,16 @@ final class FakeHand {
     float fold;
     /** All fingers closed. */
     boolean fist;
+    /** The same, gradually: 0 open .. 1 closed. */
+    float curl;
     float noise = 1f;
+    /** Share of the time in which the model calls this hand by the wrong side, in bursts. */
+    float mislabel;
+    /** The model calls it by the wrong side all the time. */
+    boolean mislabelled;
 
     private final Random random;
+    private int burst;
     private final float[][] local = new float[HandSample.POINTS][3];
     private final float[][] eye = new float[HandSample.POINTS][3];
 
@@ -44,7 +51,16 @@ final class FakeHand {
         pose();
         HandSample s = new HandSample();
         s.score = 0.95f;
-        s.right = right;
+        s.right = right != mislabelled;
+        if (mislabel > 0f) {
+            // Real mistakes come a few frames in a row, not one by one.
+            if (burst > 0) {
+                burst--;
+                s.right = !right;
+            } else if (random.nextFloat() < mislabel / (6f * (1f - mislabel))) {
+                burst = 3 + random.nextInt(7);
+            }
+        }
         // Whole-hand error is what the eye sees as jitter; per-point error is smaller.
         float shakeX = gauss(0.0007f);
         float shakeY = gauss(0.0007f);
@@ -104,7 +120,7 @@ final class FakeHand {
 
     private void pose() {
         for (int i = 0; i < HandSample.POINTS; i++) System.arraycopy(REST[i], 0, local[i], 0, 3);
-        if (fist) {
+        if (fist || curl > 0f) {
             for (int finger = 5; finger <= 17; finger += 4) {
                 float[] base = REST[finger];
                 for (int j = 1; j <= 3; j++) {
@@ -115,6 +131,10 @@ final class FakeHand {
             }
             set(local[4], -0.012f, 0.070f, -0.052f);
             set(local[3], -0.034f, 0.062f, -0.044f);
+            float part = fist ? 1f : curl;
+            for (int i = 0; i < HandSample.POINTS; i++) {
+                for (int axis = 0; axis < 3; axis++) local[i][axis] = REST[i][axis] + part * (local[i][axis] - REST[i][axis]);
+            }
         }
         if (fold != 0f) {
             double a = Math.toRadians(fold);

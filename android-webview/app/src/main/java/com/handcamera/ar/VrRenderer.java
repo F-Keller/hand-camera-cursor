@@ -180,9 +180,9 @@ final class VrRenderer implements GLSurfaceView.Renderer {
         if (boot.done() && problem() != null && !world.noticeVisible()) world.notice(problem());
         if (world.settings.stats == 1 && reportNs != 0L) {
             int done = hands.processed;
-            paint.setStats(String.format(Locale.ROOT, "tela %.0f  câmera %.0f  mãos %.0f/s  %.0f ms %s  atraso %.0f ms %s",
+            paint.setStats(String.format(Locale.ROOT, "tela %.0f  câm %.0f  mãos %.0f  %.0f ms %s  atraso %.0f%s %s",
                 frames / seconds, cameraFrames / seconds, (done - handsAtReport) / seconds, hands.inferenceMs,
-                hands.isOnGpu() ? "GPU" : "CPU", world.handDelayMs(), heat));
+                hands.isOnGpu() ? "GPU" : "CPU", world.handDelayMs(), world.describeHands(), heat));
             handsAtReport = done;
         } else {
             handsAtReport = hands.processed;

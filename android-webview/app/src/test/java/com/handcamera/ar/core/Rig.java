@@ -21,6 +21,10 @@ final class Rig implements Platform {
     float headPitch;
     final List<String> log = new ArrayList<>();
     final StringBuilder typed = new StringBuilder();
+    /** Times the menu opened or closed. */
+    int menus;
+    /** Keys pressed, whatever they do. */
+    int keys;
     long now = 5_000_000_000L;
 
     private long nextCameraNs = now;
@@ -175,7 +179,10 @@ final class Rig implements Platform {
     @Override public void playSong(int index) { log.add("song " + index); }
     @Override public void setSongPlaying(boolean playing) { log.add("playing " + playing); }
     @Override public int songPosition() { return 0; }
-    @Override public void sound(int sound) { }
+    @Override public void sound(int sound) { 
+        if (sound == Interaction.SOUND_MENU) menus++;
+        if (sound == Interaction.SOUND_KEY || sound == Interaction.SOUND_DELETE) keys++;
+    }
     @Override public void saveSetting(String name, int value) { log.add("save " + name + "=" + value); }
     @Override public void saveNotes(String text) { }
 }
