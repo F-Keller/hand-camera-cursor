@@ -56,6 +56,42 @@ No PowerShell, dentro desta pasta:
 
 Ou de dois cliques em `start.bat`.
 
+## App de VR (celular no VRBox)
+
+O app Android em `android-webview` mostra a sala pela camera, janelas presas no ambiente e usa so as maos como controle. Nao ha setas, botao OK nem controle externo.
+
+| Gesto | O que faz |
+| --- | --- |
+| Juntar polegar e indicador e soltar | Clica |
+| Segurar a pinca e arrastar a pagina | Rola |
+| Segurar a barra embaixo da janela e arrastar | Move a janela |
+| Segurar um canto da janela e arrastar | Muda o tamanho |
+| Segurar a pinca no vazio e arrastar | Gira todas as janelas |
+| Palma virada para voce + pinca | Abre o menu |
+| Palma virada para voce + segurar a pinca ate o anel fechar | Traz tudo de volta para a frente |
+| Tocar as teclas no ar com o indicador | Digita, com as duas maos |
+
+A pinca so vale quando os dedos partem de abertos. Fechar a mao, ou entrar na tela com os dedos ja juntos, nao clica. A mao aparece na frente das janelas, que ficam translucidas em volta dela.
+
+O teclado abre sozinho ao tocar em um campo de texto. Tambem da para digitar com a pinca, apontando para a tecla. Em `Ajustes` ficam a forca do toque e da pinca, a camera usada, o ajuste das lentes e as medicoes de desempenho.
+
+Codigo:
+
+- `core/`: gestos, janelas, teclado e desenho em Java puro, sem Android. E o que os testes em `app/src/test` exercitam com uma mao simulada.
+- Classes ao lado de `core/`: camera, MediaPipe, paginas web, musica, fotos e tela.
+
+Para gerar o APK em `work\hand-camera-ar-debug.apk` (JDK 17, Android SDK e Gradle 8.13+):
+
+```powershell
+.\build-apk.ps1
+```
+
+Para rodar todas as verificacoes, com instalacao no celular se houver um no USB:
+
+```powershell
+.\tools\run-vr-checks.ps1
+```
+
 ## MVP Mobile AR
 
 Tambem existe um MVP mobile para testar a ideia de objetos flutuantes pela camera do celular.

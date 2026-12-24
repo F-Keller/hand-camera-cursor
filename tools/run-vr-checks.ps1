@@ -10,10 +10,12 @@ Set-Location $root
 
 Write-Host "== VR behavior tests =="
 node tools\vr-behavior-tests.mjs
+if ($LASTEXITCODE -ne 0) { throw "VR behavior tests failed." }
 
 if (-not $SkipBuild) {
     Write-Host "== APK build =="
     powershell -ExecutionPolicy Bypass -File .\build-apk.ps1
+    if ($LASTEXITCODE -ne 0) { throw "APK build failed." }
 }
 
 if (-not (Test-Path $ApkPath)) {
