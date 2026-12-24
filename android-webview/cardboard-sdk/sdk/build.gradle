@@ -2,7 +2,7 @@ apply plugin: 'com.android.library'
 apply plugin: 'com.google.protobuf'
 
 android {
-    compileSdk = 35
+    compileSdk = 36
     lintOptions {
         abortOnError = false
     }
